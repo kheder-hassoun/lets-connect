@@ -24,7 +24,7 @@
     <string name="about_developer_profile_name">Kheder Hassoun</string>
     <string name="about_developer_profile_role">Android Developer</string>
     <string name="about_developer_card_title">Developer</string>
-    <string name="about_developer_profile_tap_hint">Tap the photo to open profile</string>
+    <string name="about_developer_profile_tap_hint">Tap to open profile</string>
     <string name="about_developer_popup_title">Developer Profile</string>
     <string name="about_developer_popup_body">This app was designed and developed by Kheder Hassoun under MIT license.</string>
     <string name="about_developer_contact_label">Contact</string>

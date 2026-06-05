@@ -1,11 +1,12 @@
 package pro.devapp.walkietalkiek.service.voice
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
-import pro.devapp.walkietalkiek.serivce.network.SocketClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,15 +17,19 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import pro.devapp.walkietalkiek.serivce.network.SocketClient
 import pro.devapp.walkietalkiek.serivce.network.SocketServer
 import timber.log.Timber
 
 class VoicePlayer(
+    context: Context,
     private val socketClient: SocketClient,
     private val socketServer: SocketServer,
     private val pttTonePlayer: PttTonePlayer,
     private val talkingStateRepository: TalkingStateRepository
 ) {
+    private val audioManager = context.applicationContext
+        .getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val channelConfig = AudioFormat.CHANNEL_OUT_MONO
     private val playbackLock = Any()
     private var audioTrack: AudioTrack? = null
@@ -34,6 +39,8 @@ class VoicePlayer(
     private val remoteBurstCheckIntervalMs = 150L
     private var remoteBurstActive = false
     private var remoteBurstMonitorJob: Job? = null
+    private var previousAudioMode: Int? = null
+    private var previousSpeakerphoneState: Boolean? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _voiceDataFlow = MutableSharedFlow<ByteArray>(
@@ -106,6 +113,7 @@ class VoicePlayer(
                         }.onFailure { error ->
                             Timber.Forest.w(error, "PTT release tone play failed on remote burst end")
                         }
+                        releaseSpeakerRoute()
                     }
                     delay(remoteBurstCheckIntervalMs)
                 }
@@ -127,6 +135,7 @@ class VoicePlayer(
         }
         val now = System.currentTimeMillis()
         if (now - lastVoicePacketAt > remoteSessionGapMs) {
+            routeIncomingVoiceToSpeaker()
             // Play an attention tone once at the start of each remote speaking burst.
             runCatching {
                 pttTonePlayer.play()
@@ -165,6 +174,7 @@ class VoicePlayer(
             remoteBurstMonitorJob = null
             remoteBurstActive = false
             talkingStateRepository.setRemoteTalking(false)
+            releaseSpeakerRoute()
             audioTrack?.apply {
                 runCatching { stop() }
                 runCatching { release() }
@@ -174,7 +184,6 @@ class VoicePlayer(
             scope.cancel()
         }
     }
-
 
     private fun getSupportedSampleRate(): Int? {
         val rates = arrayOf(16000, 22050, 44100, 11025, 8000)
@@ -189,6 +198,55 @@ class VoicePlayer(
             }
         }
         return null
+    }
+
+    private fun routeIncomingVoiceToSpeaker() {
+        runCatching {
+            if (previousAudioMode == null) {
+                previousAudioMode = audioManager.mode
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && previousSpeakerphoneState == null) {
+                @Suppress("DEPRECATION")
+                previousSpeakerphoneState = audioManager.isSpeakerphoneOn
+            }
+
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val speakerDevice = audioManager.availableCommunicationDevices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                }
+                if (speakerDevice != null) {
+                    audioManager.setCommunicationDevice(speakerDevice)
+                } else {
+                    Timber.Forest.w("Built-in speaker communication device not available")
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = true
+            }
+        }.onFailure { error ->
+            Timber.Forest.w(error, "Failed to route incoming voice to speaker")
+        }
+    }
+
+    private fun releaseSpeakerRoute() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.clearCommunicationDevice()
+            } else {
+                previousSpeakerphoneState?.let { wasSpeakerphoneOn ->
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = wasSpeakerphoneOn
+                }
+            }
+            previousAudioMode?.let { mode ->
+                audioManager.mode = mode
+            }
+        }.onFailure { error ->
+            Timber.Forest.w(error, "Failed to release speaker route")
+        }
+        previousAudioMode = null
+        previousSpeakerphoneState = null
     }
 }
 

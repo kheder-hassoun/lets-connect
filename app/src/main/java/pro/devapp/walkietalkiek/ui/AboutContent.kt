@@ -4,7 +4,6 @@ import android.text.BidiFormatter
 import android.text.TextDirectionHeuristics
 import android.widget.ImageView
 import android.widget.Toast
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,11 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +51,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import pl.droidsonroids.gif.GifImageView
 import pro.devapp.walkietalkiek.R
 import pro.devapp.walkietalkiek.BuildConfig
+import pro.devapp.walkietalkiek.core.components.LetsConnectLogo
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -164,6 +161,8 @@ fun AboutContent() {
             }
         }
 
+        BrandLogoCard(dims = dims)
+
         DeveloperProfileCard(
             onImageClick = { showDeveloperDialog = true },
             dims = dims
@@ -220,22 +219,6 @@ fun AboutContent() {
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
-                    Image(
-                        painter = painterResource(id = R.drawable.dev_picture),
-                        contentDescription = stringResource(R.string.about_developer_profile_name),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(dims.dialogImageAspectRatio)
-                            .align(Alignment.CenterHorizontally)
-                            .clip(RoundedCornerShape(dims.dialogImageCorner))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                            .border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                shape = RoundedCornerShape(dims.dialogImageCorner)
-                            )
-                    )
                     Text(
                         text = stringResource(R.string.about_developer_popup_body),
                         style = MaterialTheme.typography.bodyMedium,
@@ -290,6 +273,40 @@ fun AboutContent() {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BrandLogoCard(dims: AboutDims) {
+    Card(
+        shape = RoundedCornerShape(dims.logoCardCorner),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(dims.logoCardHeight)
+                .background(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                    shape = RoundedCornerShape(dims.logoCardCorner)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            LetsConnectLogo(
+                modifier = Modifier.size(dims.showcaseLogoSize),
+                animateSignals = true
+            )
         }
     }
 }
@@ -363,23 +380,8 @@ private fun DeveloperProfileCard(
                 )
                 .clickable(onClick = onImageClick)
                 .padding(dims.developerCardPadding),
-            horizontalArrangement = Arrangement.spacedBy(dims.developerCardSpacing),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.dev_picture),
-                contentDescription = stringResource(R.string.about_developer_profile_name),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(dims.developerImageSize)
-                    .clip(RoundedCornerShape(dims.developerImageCorner))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(dims.developerImageCorner)
-                    )
-            )
             Column(
                 verticalArrangement = Arrangement.spacedBy(dims.dialogMiniSpacing)
             ) {
@@ -421,17 +423,15 @@ private data class AboutDims(
     val brandIconSize: Dp = (64 * scale).dp,
     val brandIconCorner: Dp = (14 * scale).dp,
     val brandIconPadding: Dp = (6 * scale).dp,
+    val logoCardCorner: Dp = (24 * scale).dp,
+    val logoCardHeight: Dp = (172 * scale).dp,
+    val showcaseLogoSize: Dp = (132 * scale).dp,
     val developerCardCorner: Dp = (16 * scale).dp,
     val developerCardPadding: Dp = (12 * scale).dp,
-    val developerCardSpacing: Dp = (12 * scale).dp,
-    val developerImageSize: Dp = (90 * scale).dp,
-    val developerImageCorner: Dp = (12 * scale).dp,
     val dialogCorner: Dp = (22 * scale).dp,
     val dialogElevation: Dp = (16 * scale).dp,
     val dialogPadding: Dp = (16 * scale).dp,
     val dialogSpacing: Dp = (12 * scale).dp,
-    val dialogImageCorner: Dp = (18 * scale).dp,
-    val dialogImageAspectRatio: Float = 0.78f,
     val dialogContactCorner: Dp = (12 * scale).dp,
     val dialogContactHorizontalPadding: Dp = (10 * scale).dp,
     val dialogContactVerticalPadding: Dp = (8 * scale).dp,

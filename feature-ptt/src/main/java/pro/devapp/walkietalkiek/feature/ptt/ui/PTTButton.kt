@@ -91,7 +91,16 @@ fun PTTButton(
         busyRemote -> crimson
         else -> cyan
     }
-    val coreBase = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f)
+    val glassFillTop = if (isRecording) {
+        Color(0xFF26070D).copy(alpha = 0.72f)
+    } else {
+        Color(0xFF0F2433).copy(alpha = 0.58f)
+    }
+    val glassFillBottom = if (isRecording) {
+        Color(0xFF05070C).copy(alpha = 0.96f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.76f)
+    }
     val touchSize = buttonSize * 0.76f
 
     Box(
@@ -105,7 +114,7 @@ fun PTTButton(
             val pulseRadius = outerRadius * pulse
 
             drawCircle(
-                color = activeColor.copy(alpha = if (disabled) 0.04f else 0.10f),
+                color = activeColor.copy(alpha = if (disabled) 0.04f else 0.13f + pressProgress * 0.08f),
                 radius = pulseRadius,
                 center = center,
                 style = Stroke(width = 10.dp.toPx())
@@ -113,7 +122,7 @@ fun PTTButton(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        activeColor.copy(alpha = if (disabled) 0.06f else 0.18f),
+                        activeColor.copy(alpha = if (disabled) 0.06f else 0.22f + pressProgress * 0.12f),
                         Color.Transparent
                     ),
                     center = center,
@@ -127,6 +136,12 @@ fun PTTButton(
                 radius = outerRadius,
                 center = center,
                 style = Stroke(width = 2.4.dp.toPx())
+            )
+            drawCircle(
+                color = activeColor.copy(alpha = if (disabled) 0.08f else 0.28f + pressProgress * 0.20f),
+                radius = coreRadius * (1.18f + pressProgress * 0.04f),
+                center = center,
+                style = Stroke(width = (8f + pressProgress * 4f).dp.toPx())
             )
             if (isRecording) {
                 drawArc(
@@ -160,12 +175,26 @@ fun PTTButton(
             }
 
             drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        activeColor.copy(alpha = 0.16f + pressProgress * 0.18f),
+                        Color.Transparent
+                    ),
+                    center = Offset(center.x - coreRadius * 0.20f, center.y - coreRadius * 0.28f),
+                    radius = coreRadius * 1.15f
+                ),
+                radius = coreRadius * 1.08f,
+                center = center
+            )
+            drawCircle(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.08f),
-                        coreBase,
-                        Color(0xFF05070C).copy(alpha = 0.94f)
-                    )
+                        Color.White.copy(alpha = if (isRecording) 0.08f else 0.13f),
+                        glassFillTop,
+                        glassFillBottom
+                    ),
+                    startY = center.y - coreRadius,
+                    endY = center.y + coreRadius
                 ),
                 radius = coreRadius,
                 center = center
@@ -178,13 +207,21 @@ fun PTTButton(
                 )
             }
             drawCircle(
-                color = Color.White.copy(alpha = 0.12f),
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        activeColor.copy(alpha = if (disabled) 0.20f else 0.95f),
+                        Color.White.copy(alpha = 0.24f),
+                        Color(0xFF334155).copy(alpha = 0.0f)
+                    ),
+                    start = Offset(center.x - coreRadius * 0.72f, center.y - coreRadius * 0.78f),
+                    end = Offset(center.x + coreRadius * 0.72f, center.y + coreRadius * 0.78f)
+                ),
                 radius = coreRadius,
                 center = center,
-                style = Stroke(width = 1.dp.toPx())
+                style = Stroke(width = (1.2f + pressProgress * 0.3f).dp.toPx())
             )
             drawCircle(
-                color = activeColor.copy(alpha = if (disabled) 0.22f else 0.62f),
+                color = activeColor.copy(alpha = if (disabled) 0.22f else 0.72f + pressProgress * 0.14f),
                 radius = coreRadius * 0.78f,
                 center = center,
                 style = Stroke(width = 1.4.dp.toPx())
@@ -193,7 +230,8 @@ fun PTTButton(
             drawMicIcon(
                 center = center,
                 size = coreRadius * 1.05f,
-                color = activeColor.copy(alpha = if (disabled) 0.42f else 0.96f)
+                color = activeColor.copy(alpha = if (disabled) 0.42f else 0.98f),
+                glowAlpha = if (disabled) 0.06f else 0.28f + pressProgress * 0.22f
             )
         }
 
@@ -220,13 +258,22 @@ fun PTTButton(
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMicIcon(
     center: Offset,
     size: Float,
-    color: Color
+    color: Color,
+    glowAlpha: Float
 ) {
     val stroke = Stroke(width = size * 0.08f, cap = StrokeCap.Round)
+    val glowStroke = Stroke(width = size * 0.18f, cap = StrokeCap.Round)
     val micWidth = size * 0.34f
     val micHeight = size * 0.58f
     val micTopLeft = Offset(center.x - micWidth / 2f, center.y - micHeight * 0.62f)
 
+    drawRoundRect(
+        color = color.copy(alpha = glowAlpha),
+        topLeft = micTopLeft,
+        size = Size(micWidth, micHeight),
+        cornerRadius = CornerRadius(micWidth / 2f, micWidth / 2f),
+        style = glowStroke
+    )
     drawRoundRect(
         color = color.copy(alpha = 0.16f),
         topLeft = micTopLeft,
@@ -241,6 +288,15 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMicIcon(
         style = stroke
     )
     drawArc(
+        color = color.copy(alpha = glowAlpha),
+        startAngle = 24f,
+        sweepAngle = 132f,
+        useCenter = false,
+        topLeft = Offset(center.x - size * 0.34f, center.y - size * 0.18f),
+        size = Size(size * 0.68f, size * 0.52f),
+        style = glowStroke
+    )
+    drawArc(
         color = color,
         startAngle = 24f,
         sweepAngle = 132f,
@@ -250,10 +306,24 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMicIcon(
         style = stroke
     )
     drawLine(
+        color = color.copy(alpha = glowAlpha),
+        start = Offset(center.x, center.y + size * 0.24f),
+        end = Offset(center.x, center.y + size * 0.46f),
+        strokeWidth = size * 0.18f,
+        cap = StrokeCap.Round
+    )
+    drawLine(
         color = color,
         start = Offset(center.x, center.y + size * 0.24f),
         end = Offset(center.x, center.y + size * 0.46f),
         strokeWidth = size * 0.08f,
+        cap = StrokeCap.Round
+    )
+    drawLine(
+        color = color.copy(alpha = glowAlpha),
+        start = Offset(center.x - size * 0.22f, center.y + size * 0.48f),
+        end = Offset(center.x + size * 0.22f, center.y + size * 0.48f),
+        strokeWidth = size * 0.18f,
         cap = StrokeCap.Round
     )
     drawLine(
