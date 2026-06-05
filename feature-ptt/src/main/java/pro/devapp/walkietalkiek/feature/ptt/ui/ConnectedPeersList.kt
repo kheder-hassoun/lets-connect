@@ -61,7 +61,7 @@ internal fun ConnectedPeersList(
             .fillMaxWidth()
             .padding(horizontal = (14 * scale).dp),
         shape = shape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.38f),
         tonalElevation = 2.dp
     ) {
         Row(
@@ -71,15 +71,15 @@ internal fun ConnectedPeersList(
                 .background(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x1A37D6FF),
-                            Color(0x1017A34A),
+                            Color(0x0D22D3EE),
+                            Color(0x080891B2),
                             Color.Transparent
                         )
                     )
                 )
                 .border(
                     width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                    color = Color.White.copy(alpha = 0.12f),
                     shape = shape
                 )
                 .padding(horizontal = (12 * scale).dp, vertical = (10 * scale).dp),
@@ -103,7 +103,11 @@ internal fun ConnectedPeersList(
                     Text(
                         text = connectedCount.toString(),
                         fontSize = (26 * scale).sp,
-                        color = if (connectedCount > 0) Color(0xFF3BD98A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (connectedCount > 0) {
+                            Color(0xFF22D3EE)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -150,36 +154,36 @@ private fun RadarView(
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = (size.minDimension / 2f) * 0.92f * pulseScale
-        val ringColor = Color(0xFF38BDF8)
+        val ringColor = Color(0xFF22D3EE)
 
         drawCircle(
-            color = Color(0x1406B6D4),
+            color = Color(0x0D22D3EE),
             radius = radius
         )
         drawCircle(
-            color = ringColor.copy(alpha = 0.32f),
+            color = ringColor.copy(alpha = 0.36f),
             radius = radius,
             style = Stroke(width = size.minDimension * 0.015f)
         )
         drawCircle(
-            color = ringColor.copy(alpha = 0.24f),
+            color = ringColor.copy(alpha = 0.22f),
             radius = radius * 0.68f,
             style = Stroke(width = size.minDimension * 0.012f)
         )
         drawCircle(
-            color = ringColor.copy(alpha = 0.2f),
+            color = ringColor.copy(alpha = 0.18f),
             radius = radius * 0.36f,
             style = Stroke(width = size.minDimension * 0.011f)
         )
         drawLine(
-            color = ringColor.copy(alpha = 0.2f),
+            color = ringColor.copy(alpha = 0.18f),
             start = Offset(center.x - radius, center.y),
             end = Offset(center.x + radius, center.y),
             strokeWidth = size.minDimension * 0.008f,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = ringColor.copy(alpha = 0.2f),
+            color = ringColor.copy(alpha = 0.18f),
             start = Offset(center.x, center.y - radius),
             end = Offset(center.x, center.y + radius),
             strokeWidth = size.minDimension * 0.008f,
@@ -191,13 +195,14 @@ private fun RadarView(
             brush = Brush.sweepGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color(0xAA22D3EE),
+                    Color(0x6622D3EE),
+                    Color(0xCC22D3EE),
                     Color.Transparent
                 ),
                 center = center
             ),
             startAngle = sweepAngle - 20f,
-            sweepAngle = 38f,
+            sweepAngle = 46f,
             useCenter = true,
             topLeft = Offset(center.x - radius, center.y - radius),
             size = sweepSize
@@ -210,14 +215,14 @@ private fun RadarView(
             val dotX = center.x + cos(angle) * radius * ringFactor
             val dotY = center.y + sin(angle) * radius * ringFactor
             drawCircle(
-                color = Color(0xFF34D399),
+                color = Color(0xFF67E8F9),
                 radius = size.minDimension * 0.035f,
                 center = Offset(dotX, dotY)
             )
         }
 
         drawCircle(
-            color = Color(0xFF06B6D4),
+            color = Color(0xFF22D3EE),
             radius = size.minDimension * 0.05f,
             center = center
         )

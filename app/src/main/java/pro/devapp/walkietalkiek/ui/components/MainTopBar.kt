@@ -7,7 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -42,8 +44,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.koin.compose.koinInject
 import pro.devapp.walkietalkiek.R
-import pro.devapp.walkietalkiek.core.settings.AppSettingsRepository
-import pro.devapp.walkietalkiek.core.settings.ThemeMode
 import pro.devapp.walkietalkiek.model.MainScreenState
 import pro.devapp.walkietalkiek.serivce.network.data.ClusterMembershipRepository
 import pro.devapp.walkietalkiek.serivce.network.data.ClusterRole
@@ -56,16 +56,8 @@ fun MainTopBar(
 ) {
     val clusterMembershipRepository = koinInject<ClusterMembershipRepository>()
     val talkingStateRepository = koinInject<TalkingStateRepository>()
-    val settingsRepository = koinInject<AppSettingsRepository>()
     val clusterStatus by clusterMembershipRepository.status.collectAsState()
     val isSomeoneTalking by talkingStateRepository.isAnyoneTalking.collectAsState()
-    val settings by settingsRepository.settings.collectAsState()
-    val systemDarkTheme = isSystemInDarkTheme()
-    val isDarkMode = when (settings.themeMode) {
-        ThemeMode.SYSTEM -> systemDarkTheme
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
     val isLeader = clusterStatus.role == ClusterRole.LEADER
     val roleLabel = if (isLeader) {
         stringResource(R.string.role_admin)
@@ -89,12 +81,12 @@ fun MainTopBar(
 
     val topBarGradient = Brush.verticalGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
-            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-            MaterialTheme.colorScheme.background.copy(alpha = 0.90f)
+            MaterialTheme.colorScheme.background.copy(alpha = 0.98f),
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+            MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
         )
     )
-    val titleColor = MaterialTheme.colorScheme.primary
+    val titleColor = MaterialTheme.colorScheme.onBackground
     val metaColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
@@ -152,9 +144,9 @@ fun MainTopBar(
                         modifier = Modifier
                             .background(
                                 color = if (isLeader) {
-                                    Color(0xFFE53935).copy(alpha = 0.18f)
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
                                 } else {
-                                    Color(0xFF1E88E5).copy(alpha = 0.18f)
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                                 },
                                 shape = RoundedCornerShape(50)
                             )
@@ -165,11 +157,7 @@ fun MainTopBar(
                             horizontalArrangement = Arrangement.spacedBy((4 * scale).dp)
                         ) {
                             Icon(
-                                imageVector = if (isDarkMode) {
-                                    Icons.Outlined.DarkMode
-                                } else {
-                                    Icons.Outlined.LightMode
-                                },
+                                imageVector = Icons.Outlined.DarkMode,
                                 contentDescription = null,
                                 tint = metaColor,
                                 modifier = Modifier.height((12 * scale).dp)
@@ -189,7 +177,7 @@ fun MainTopBar(
             Box(
                 modifier = Modifier
                     .background(
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
                         shape = RoundedCornerShape(16.dp)
                     )
                     .padding(horizontal = (8 * scale).dp, vertical = (6 * scale).dp)
@@ -245,7 +233,7 @@ private fun WalkieConnectionGlyph(
         ),
         label = "walkie-link-alpha"
     )
-    val lineColor = if (isSomeoneTalking) Color(0xFF42A5F5) else Color(0xFFFFB347)
+    val lineColor = if (isSomeoneTalking) Color(0xFFFF1744) else Color(0xFF22D3EE)
     val gap = (iconSize * 0.26f).coerceIn(8.dp, 16.dp)
     val beamWidth = (iconSize * 1.14f).coerceIn(48.dp, 84.dp)
 
@@ -253,7 +241,7 @@ private fun WalkieConnectionGlyph(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(gap)
     ) {
-        AnimatedBrandGifIcon(size = iconSize)
+        ModernWalkieLineIcon(iconSize = iconSize, tint = lineColor)
 
         Box(
             modifier = Modifier
@@ -335,6 +323,61 @@ private fun WalkieConnectionGlyph(
             }
         }
 
-        AnimatedBrandGifIcon(size = iconSize)
+        ModernWalkieLineIcon(iconSize = iconSize, tint = lineColor)
+    }
+}
+
+@Composable
+private fun ModernWalkieLineIcon(
+    iconSize: androidx.compose.ui.unit.Dp,
+    tint: Color
+) {
+    Canvas(modifier = Modifier.size(iconSize)) {
+        val stroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+        val glowStroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+        val bodyLeft = size.width * 0.30f
+        val bodyTop = size.height * 0.28f
+        val bodyRight = size.width * 0.72f
+        val bodyBottom = size.height * 0.86f
+        drawRoundRect(
+            color = tint.copy(alpha = 0.14f),
+            topLeft = Offset(bodyLeft, bodyTop),
+            size = androidx.compose.ui.geometry.Size(bodyRight - bodyLeft, bodyBottom - bodyTop),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+            style = glowStroke
+        )
+        drawRoundRect(
+            color = tint.copy(alpha = 0.92f),
+            topLeft = Offset(bodyLeft, bodyTop),
+            size = androidx.compose.ui.geometry.Size(bodyRight - bodyLeft, bodyBottom - bodyTop),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+            style = stroke
+        )
+        drawLine(
+            color = tint.copy(alpha = 0.92f),
+            start = Offset(size.width * 0.44f, bodyTop),
+            end = Offset(size.width * 0.34f, size.height * 0.08f),
+            strokeWidth = 2.2.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint.copy(alpha = 0.62f),
+            start = Offset(size.width * 0.38f, size.height * 0.48f),
+            end = Offset(size.width * 0.64f, size.height * 0.48f),
+            strokeWidth = 1.8.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint.copy(alpha = 0.62f),
+            start = Offset(size.width * 0.38f, size.height * 0.58f),
+            end = Offset(size.width * 0.64f, size.height * 0.58f),
+            strokeWidth = 1.8.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = tint.copy(alpha = 0.9f),
+            radius = size.minDimension * 0.055f,
+            center = Offset(size.width * 0.52f, size.height * 0.73f)
+        )
     }
 }

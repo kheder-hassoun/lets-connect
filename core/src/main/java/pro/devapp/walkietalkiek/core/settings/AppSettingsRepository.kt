@@ -45,14 +45,6 @@ class AppSettingsRepository(
         persist(updated)
     }
 
-    fun updateThemeMode(themeMode: ThemeMode) {
-        val updated = _settings.value.copy(
-            themeMode = themeMode
-        )
-        _settings.value = updated
-        persist(updated)
-    }
-
     fun updateAppLanguage(appLanguage: AppLanguage) {
         val updated = _settings.value.copy(
             appLanguage = appLanguage
@@ -81,8 +73,7 @@ class AppSettingsRepository(
     private fun loadSettings(): AppSettings {
         val talkDuration = prefs.getInt(KEY_TALK_DURATION, 10).coerceIn(5, 120)
         val toneEnabled = prefs.getBoolean(KEY_TONE_ENABLED, true)
-        val themeName = prefs.getString(KEY_THEME_COLOR, ThemeColor.ORANGE.name)
-        val themeModeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
+        val themeName = prefs.getString(KEY_THEME_COLOR, ThemeColor.BLUE.name)
         val showWelcomeTutorial = prefs.getBoolean(KEY_SHOW_WELCOME_TUTORIAL, true)
         val languageCode = if (prefs.contains(KEY_APP_LANGUAGE)) {
             prefs.getString(KEY_APP_LANGUAGE, AppLanguage.ENGLISH.code)
@@ -92,8 +83,7 @@ class AppSettingsRepository(
         return AppSettings(
             talkDurationSeconds = talkDuration,
             toneEnabled = toneEnabled,
-            themeColor = ThemeColor.entries.firstOrNull { it.name == themeName } ?: ThemeColor.ORANGE,
-            themeMode = ThemeMode.entries.firstOrNull { it.name == themeModeName } ?: ThemeMode.SYSTEM,
+            themeColor = ThemeColor.entries.firstOrNull { it.name == themeName } ?: ThemeColor.BLUE,
             appLanguage = AppLanguage.entries.firstOrNull { it.code == languageCode } ?: AppLanguage.ENGLISH,
             showWelcomeTutorial = showWelcomeTutorial
         )
@@ -120,7 +110,6 @@ class AppSettingsRepository(
             .putInt(KEY_TALK_DURATION, settings.talkDurationSeconds)
             .putBoolean(KEY_TONE_ENABLED, settings.toneEnabled)
             .putString(KEY_THEME_COLOR, settings.themeColor.name)
-            .putString(KEY_THEME_MODE, settings.themeMode.name)
             .putString(KEY_APP_LANGUAGE, settings.appLanguage.code)
             .putBoolean(KEY_SHOW_WELCOME_TUTORIAL, settings.showWelcomeTutorial)
             .apply()
@@ -131,7 +120,6 @@ class AppSettingsRepository(
         const val KEY_TALK_DURATION = "talk_duration_seconds"
         const val KEY_TONE_ENABLED = "tone_enabled"
         const val KEY_THEME_COLOR = "theme_color"
-        const val KEY_THEME_MODE = "theme_mode"
         const val KEY_APP_LANGUAGE = "app_language"
         const val KEY_SHOW_WELCOME_TUTORIAL = "show_welcome_tutorial"
     }
@@ -140,22 +128,15 @@ class AppSettingsRepository(
 data class AppSettings(
     val talkDurationSeconds: Int = 10,
     val toneEnabled: Boolean = true,
-    val themeColor: ThemeColor = ThemeColor.ORANGE,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeColor: ThemeColor = ThemeColor.BLUE,
     val appLanguage: AppLanguage = AppLanguage.ENGLISH,
     val showWelcomeTutorial: Boolean = true
 )
 
 enum class ThemeColor(val title: String) {
-    ORANGE("Orange"),
+    BLUE("Blue"),
+    GREEN("Green"),
     PURPLE("Purple"),
-    BLUE("Blue")
-}
-
-enum class ThemeMode {
-    SYSTEM,
-    LIGHT,
-    DARK
 }
 
 enum class AppLanguage(

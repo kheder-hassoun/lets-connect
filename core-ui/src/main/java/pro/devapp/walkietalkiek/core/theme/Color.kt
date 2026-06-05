@@ -14,12 +14,6 @@ val PurplePalette = AccentPalette(
     tertiary = Color(0xFF7E4EDC)
 )
 
-val OrangePalette = AccentPalette(
-    primary = Color(0xFFE36B1F),
-    secondary = Color(0xFFF1A25E),
-    tertiary = Color(0xFFB45309)
-)
-
 val RedPalette = AccentPalette(
     primary = Color(0xFFFF5252),
     secondary = Color(0xFFFF8A80),
@@ -27,15 +21,15 @@ val RedPalette = AccentPalette(
 )
 
 val BluePalette = AccentPalette(
-    primary = Color(0xFF4DA3FF),
-    secondary = Color(0xFF82C4FF),
-    tertiary = Color(0xFF2979CC)
+    primary = Color(0xFF22D3EE),
+    secondary = Color(0xFF67E8F9),
+    tertiary = Color(0xFFFF1744)
 )
 
 val GreenPalette = AccentPalette(
-    primary = Color(0xFF4CD964),
-    secondary = Color(0xFF85F39B),
-    tertiary = Color(0xFF2EA84A)
+    primary = Color(0xFF22C55E),
+    secondary = Color(0xFF86EFAC),
+    tertiary = Color(0xFF16A34A)
 )
 
 val YellowPalette = AccentPalette(
@@ -44,13 +38,13 @@ val YellowPalette = AccentPalette(
     tertiary = Color(0xFFFFB300)
 )
 
-val Black900 = Color(0xFF050505)
-val Black800 = Color(0xFF121212)
-val Black700 = Color(0xFF1A1A1A)
+val Black900 = Color(0xFF0B0E14)
+val Black800 = Color(0xFF101722)
+val Black700 = Color(0xFF162131)
 val Black500 = Color(0xFF2E2E2E)
 
-val TextLight = Color(0xFFF5F5F5)
-val TextMuted = Color(0xFFB8B8B8)
+val TextLight = Color(0xFFFFFFFF)
+val TextMuted = Color(0xFF94A3B8)
 val TextDark = Color(0xFF121212)
 val TextDarkMuted = Color(0xFF4A4A4A)
 

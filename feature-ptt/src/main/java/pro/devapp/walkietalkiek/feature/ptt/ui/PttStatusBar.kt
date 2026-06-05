@@ -55,11 +55,11 @@ internal fun PttStatusBar(
     val isFloorBusyByRemote = isFloorOwnedByRemote || (state.isRemoteSpeaking && !state.isRecording)
 
     val modeColor = when {
-        state.isRecording -> Color(0xFFFFA726)
-        state.isFloorRequestPending -> Color(0xFFFFB347)
-        isFloorBusyByRemote -> Color(0xFFFF6B6B)
-        canTalk -> Color(0xFF56E39F)
-        else -> Color(0xFFFF6B6B)
+        state.isRecording -> Color(0xFFFF1744)
+        state.isFloorRequestPending -> Color(0xFF67E8F9)
+        isFloorBusyByRemote -> Color(0xFFFF1744)
+        canTalk -> Color(0xFF22D3EE)
+        else -> Color(0xFF64748B)
     }
     val modeLabel = when {
         state.isRecording -> stringResource(R.string.ptt_mode_talking)
@@ -70,7 +70,7 @@ internal fun PttStatusBar(
     }
     val roleLabelLocalized = localizeRoleLabel(state.clusterRoleLabel)
     val isLeaderRole = roleLabelLocalized == stringResource(R.string.ptt_role_admin)
-    val roleColor = if (isLeaderRole) Color(0xFFE53935) else Color(0xFF1E88E5)
+    val roleColor = if (isLeaderRole) Color(0xFFFF1744) else Color(0xFF22D3EE)
     val floorStatus = when {
         state.isRecording || state.isFloorHeldByMe -> stringResource(R.string.ptt_floor_mine)
         state.isFloorRequestPending -> stringResource(R.string.ptt_floor_ask)
@@ -106,7 +106,7 @@ internal fun PttStatusBar(
             .fillMaxWidth()
             .padding(horizontal = (14 * scale).dp),
         shape = panelShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
         tonalElevation = 4.dp,
         shadowElevation = 4.dp
     ) {
@@ -116,14 +116,14 @@ internal fun PttStatusBar(
                 .background(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            modeColor.copy(alpha = 0.1f),
+                            modeColor.copy(alpha = 0.05f),
                             Color.Transparent
                         )
                     )
                 )
                 .border(
                     width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
                     shape = panelShape
                 )
                 .padding((10 * scale).dp)
@@ -131,7 +131,7 @@ internal fun PttStatusBar(
             Text(
                 text = stringResource(R.string.ptt_status_panel_title),
                 fontSize = (12 * scale).sp,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = Color.White,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
@@ -223,23 +223,24 @@ private fun TinyStatusCard(
     Surface(
         modifier = modifier,
         shape = shape,
-        color = Color.Transparent,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.34f),
         tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
                 .background(
-                    brush = Brush.verticalGradient(
+                    brush = Brush.radialGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.18f),
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f)
+                            accent.copy(alpha = 0.05f),
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.18f),
+                            Color.Transparent
                         )
                     )
                 )
                 .border(
                     width = 1.dp,
-                    color = accent.copy(alpha = 0.35f),
+                    color = Color.White.copy(alpha = 0.12f),
                     shape = shape
                 )
                 .padding(horizontal = (10 * scale).dp, vertical = (8 * scale).dp),
@@ -248,7 +249,7 @@ private fun TinyStatusCard(
             Text(
                 text = title,
                 fontSize = (11 * scale).sp,
-                color = accent,
+                color = Color.White,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -256,7 +257,7 @@ private fun TinyStatusCard(
             Text(
                 text = l1,
                 fontSize = (12 * scale).sp,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = accent,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -264,7 +265,7 @@ private fun TinyStatusCard(
             Text(
                 text = l2,
                 fontSize = (11 * scale).sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.86f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

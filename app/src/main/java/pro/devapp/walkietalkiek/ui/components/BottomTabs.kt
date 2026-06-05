@@ -56,8 +56,8 @@ fun BottomTabs(
     onAction: (MainScreenAction) -> Unit = {}
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val accentAlt = MaterialTheme.colorScheme.tertiary
-    val indicatorColor = accent.copy(alpha = 0.16f)
+    val accentAlt = Color(0xFFFF1744)
+    val indicatorColor = Color.Transparent
 
     val view = LocalView.current
     val density = LocalDensity.current
@@ -105,7 +105,7 @@ fun BottomTabs(
                 .fillMaxWidth()
                 .padding(top = 20.dp),
             shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
             tonalElevation = 10.dp,
             shadowElevation = 12.dp
         ) {
@@ -116,14 +116,14 @@ fun BottomTabs(
                         brush = Brush.horizontalGradient(
                             colors = listOf(
                                 accent.copy(alpha = 0.14f),
-                                accentAlt.copy(alpha = 0.10f),
+                                accentAlt.copy(alpha = 0.04f),
                                 Color.Transparent
                             )
                         )
                     )
                     .border(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.26f),
+                        color = Color.White.copy(alpha = 0.12f),
                         shape = RoundedCornerShape(26.dp)
                     )
             ) {
@@ -166,9 +166,9 @@ fun BottomTabs(
                     .zIndex(2f),
                 shape = CircleShape,
                 color = if (isPttSelected) {
-                    accent
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.50f)
                 } else {
-                    MaterialTheme.colorScheme.surface
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.34f)
                 },
                 tonalElevation = 14.dp,
                 shadowElevation = 14.dp
@@ -179,9 +179,9 @@ fun BottomTabs(
                         .border(
                             width = 1.4.dp,
                             color = if (isPttSelected) {
-                                accent.copy(alpha = 0.78f)
+                                accent.copy(alpha = 0.88f)
                             } else {
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.34f)
+                                Color.White.copy(alpha = 0.12f)
                             },
                             shape = CircleShape
                         )
@@ -189,13 +189,13 @@ fun BottomTabs(
                             brush = Brush.verticalGradient(
                                 colors = if (isPttSelected) {
                                     listOf(
-                                        accent.copy(alpha = 0.92f),
-                                        accentAlt.copy(alpha = 0.78f)
+                                        accent.copy(alpha = 0.28f),
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)
                                     )
                                 } else {
                                     listOf(
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f),
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.52f)
                                     )
                                 }
                             ),
@@ -207,9 +207,9 @@ fun BottomTabs(
                         painter = painterResource(pttTab.icon),
                         contentDescription = stringResource(pttTab.titleRes),
                         tint = if (isPttSelected) {
-                            MaterialTheme.colorScheme.onPrimary
+                            Color.White
                         } else {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         modifier = Modifier
                             .matchParentSize()
@@ -283,10 +283,10 @@ private fun RowScope.BottomTabItem(
         },
         colors = NavigationBarItemDefaults.colors(
             selectedIconColor = accent,
-            selectedTextColor = accent,
+            selectedTextColor = Color.White,
             indicatorColor = indicatorColor,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-            unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.74f),
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.74f)
         )
     )
 }

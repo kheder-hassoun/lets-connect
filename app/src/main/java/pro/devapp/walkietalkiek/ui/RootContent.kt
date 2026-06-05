@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.blur
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.adaptive.currentWindowSize
@@ -49,7 +48,6 @@ import org.koin.androidx.compose.getViewModel
 import org.koin.compose.koinInject
 import pro.devapp.walkietalkiek.MainViewMode
 import pro.devapp.walkietalkiek.core.settings.AppSettingsRepository
-import pro.devapp.walkietalkiek.core.settings.ThemeMode
 import pro.devapp.walkietalkiek.core.theme.DroidPTTTheme
 import pro.devapp.walkietalkiek.core.theme.rememberBoundedDensity
 import pro.devapp.walkietalkiek.core.theme.rememberResponsiveTypography
@@ -76,12 +74,7 @@ internal fun RootContent() {
     val state = viewModel.state.collectAsState()
     val settingsRepository = koinInject<AppSettingsRepository>()
     val settings = settingsRepository.settings.collectAsState()
-    val systemDarkTheme = isSystemInDarkTheme()
-    val isDarkTheme = when (settings.value.themeMode) {
-        ThemeMode.SYSTEM -> systemDarkTheme
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
+    val isDarkTheme = true
     var showWelcomeTutorial by rememberSaveable(settings.value.showWelcomeTutorial) {
         mutableStateOf(settings.value.showWelcomeTutorial)
     }
@@ -121,7 +114,7 @@ internal fun RootContent() {
         CompositionLocalProvider(LocalDensity provides rememberBoundedDensity()) {
             SyncSystemBarsAppearance(
                 isDarkTheme = isDarkTheme,
-                statusBarColor = MaterialTheme.colorScheme.surfaceVariant,
+                statusBarColor = MaterialTheme.colorScheme.background,
                 navigationBarColor = MaterialTheme.colorScheme.background
             )
             Box(modifier = Modifier.fillMaxSize()) {
@@ -186,8 +179,9 @@ internal fun RootContent() {
                                         colors = if (isDarkTheme) {
                                             listOf(
                                                 MaterialTheme.colorScheme.background,
-                                                MaterialTheme.colorScheme.surface,
-                                                MaterialTheme.colorScheme.background
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                                MaterialTheme.colorScheme.background,
+                                                Color(0xFF05070C)
                                             )
                                         } else {
                                             listOf(

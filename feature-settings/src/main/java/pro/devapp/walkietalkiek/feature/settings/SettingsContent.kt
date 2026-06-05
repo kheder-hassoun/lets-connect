@@ -18,12 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,7 +53,6 @@ import pro.devapp.walkietalkiek.core.flags.FeatureFlagsRepository
 import pro.devapp.walkietalkiek.core.settings.AppLanguage
 import pro.devapp.walkietalkiek.core.settings.AppSettingsRepository
 import pro.devapp.walkietalkiek.core.settings.ThemeColor
-import pro.devapp.walkietalkiek.core.settings.ThemeMode
 import pro.devapp.walkietalkiek.serivce.network.data.ClusterMembershipRepository
 import pro.devapp.walkietalkiek.serivce.network.data.ClusterRole
 import java.io.File
@@ -73,12 +69,6 @@ fun SettingsContent() {
     val flags by featureFlagsRepository.flags.collectAsState()
     val clusterStatus by clusterMembershipRepository.status.collectAsState()
     val isLeader = clusterStatus.role == ClusterRole.LEADER
-    val systemDarkTheme = isSystemInDarkTheme()
-    val isDarkMode = when (settings.themeMode) {
-        ThemeMode.SYSTEM -> systemDarkTheme
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
     var isThemeMenuExpanded by remember { mutableStateOf(false) }
     var isLanguageMenuExpanded by remember { mutableStateOf(false) }
 
@@ -179,63 +169,6 @@ fun SettingsContent() {
                         label = { Text(stringResource(R.string.common_off)) }
                     )
                 }
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_theme_mode_title),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FilterChip(
-                        selected = !isDarkMode,
-                        onClick = { settingsRepository.updateThemeMode(ThemeMode.LIGHT) },
-                        label = { Text(stringResource(R.string.theme_mode_light)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.LightMode,
-                                contentDescription = null
-                            )
-                        }
-                    )
-                    FilterChip(
-                        selected = isDarkMode,
-                        onClick = { settingsRepository.updateThemeMode(ThemeMode.DARK) },
-                        label = { Text(stringResource(R.string.theme_mode_dark)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.DarkMode,
-                                contentDescription = null
-                            )
-                        }
-                    )
-                }
-                Text(
-                    text = stringResource(
-                        R.string.settings_theme_mode_current,
-                        if (isDarkMode) {
-                            stringResource(R.string.theme_mode_dark)
-                        } else {
-                            stringResource(R.string.theme_mode_light)
-                        }
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                )
             }
         }
 
@@ -578,9 +511,9 @@ private data class ThemeOptionUi(
 )
 
 private val themeOptions = listOf(
-    ThemeOptionUi(ThemeColor.ORANGE, Color(0xFFE36B1F), Color(0xFFF1A25E)),
-    ThemeOptionUi(ThemeColor.PURPLE, Color(0xFFA970FF), Color(0xFFC49BFF)),
-    ThemeOptionUi(ThemeColor.BLUE, Color(0xFF4DA3FF), Color(0xFF82C4FF))
+    ThemeOptionUi(ThemeColor.BLUE, Color(0xFF22D3EE), Color(0xFF67E8F9)),
+    ThemeOptionUi(ThemeColor.GREEN, Color(0xFF22C55E), Color(0xFF86EFAC)),
+    ThemeOptionUi(ThemeColor.PURPLE, Color(0xFFA970FF), Color(0xFFC49BFF))
 )
 
 private fun themeOptionFor(themeColor: ThemeColor): ThemeOptionUi {
@@ -604,8 +537,8 @@ private fun languageDisplayName(language: AppLanguage): String {
 @Composable
 private fun themeDisplayName(themeColor: ThemeColor): String {
     return when (themeColor) {
-        ThemeColor.ORANGE -> stringResource(R.string.theme_orange)
-        ThemeColor.PURPLE -> stringResource(R.string.theme_purple)
         ThemeColor.BLUE -> stringResource(R.string.theme_blue)
+        ThemeColor.GREEN -> stringResource(R.string.theme_green)
+        ThemeColor.PURPLE -> stringResource(R.string.theme_purple)
     }
 }
