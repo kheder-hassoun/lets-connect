@@ -1,41 +1,32 @@
 package pro.devapp.walkietalkiek.feature.ptt.ui
 
-import android.widget.ImageView
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import pro.devapp.walkietalkiek.feature.ptt.R
-import pl.droidsonroids.gif.GifImageView
 
 @Composable
 fun PTTButton(
@@ -52,205 +43,205 @@ fun PTTButton(
     onPress: () -> Unit = {},
     onRelease: () -> Unit = {}
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "ptt-button")
-    val waveShift by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2).toFloat(),
+    val transition = rememberInfiniteTransition(label = "ptt-command-button")
+    val pulse by transition.animateFloat(
+        initialValue = 0.84f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1200),
-            repeatMode = RepeatMode.Restart
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "wave-shift"
+        label = "ptt-ring-pulse"
     )
-    val borderRotation by infiniteTransition.animateFloat(
+    val sweepRotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1300, easing = LinearEasing),
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "neon-border-rotation"
+        label = "ptt-sweep"
     )
-
-    val safeTotal = totalSeconds.coerceAtLeast(1)
-    val totalMillis = safeTotal * 1000L
-    val targetFraction = (remainingMillis.toFloat() / totalMillis.toFloat()).coerceIn(0f, 1f)
-    val fraction by animateFloatAsState(
-        targetValue = targetFraction,
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isRecording) 1f else 0f,
+        animationSpec = tween(durationMillis = 110, easing = LinearEasing),
+        label = "ptt-recording-progress"
+    )
+    val totalMillis = totalSeconds.coerceAtLeast(1) * 1000L
+    val remainingFractionTarget = when {
+        remainingMillis > 0L -> (remainingMillis.toFloat() / totalMillis.toFloat()).coerceIn(0f, 1f)
+        remainingSeconds > 0 -> (remainingSeconds.toFloat() / totalSeconds.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+        isRecording -> 0f
+        else -> 1f
+    }
+    val remainingFraction by animateFloatAsState(
+        targetValue = remainingFractionTarget,
         animationSpec = tween(durationMillis = 120, easing = LinearEasing),
-        label = "liquid-level"
+        label = "ptt-remaining-fraction"
     )
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-    val idleBase = if (isDark) Color(0xFF111827) else Color(0xFFF9FAFB)
-    val idleGradient = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color(0xFF374151), Color(0xFF1F2937), Color(0xFF111827))
-        } else {
-            listOf(Color(0xFFF3F4F6), Color(0xFFE5E7EB), Color(0xFFD1D5DB))
-        }
-    )
-    val disabledBase = if (isDark) Color(0xFF1F2937) else Color(0xFFE5E7EB)
-    val holdingBase = if (isDark) Color(0xFF7C2D12) else Color(0xFFFFEDD5)
-    val holdingGradient = if (isDark) {
-        listOf(Color(0xFFF59E0B), Color(0xFFEA580C), Color(0xFFC2410C))
+    val disabled = !isOnline || !isEnabled
+    val busyRemote = isLockedByRemote || isRemoteSpeaking
+    val cyan = Color(0xFF22D3EE)
+    val crimson = Color(0xFFFF1744)
+    val muted = Color(0xFF64748B)
+    val activeColor = when {
+        disabled -> muted
+        isRecording -> crimson
+        busyRemote -> crimson
+        else -> cyan
+    }
+    val glassFillTop = if (isRecording) {
+        Color(0xFF26070D).copy(alpha = 0.72f)
     } else {
-        listOf(Color(0xFFFBBF24), Color(0xFFF97316), Color(0xFFEA580C))
+        Color(0xFF0F2433).copy(alpha = 0.58f)
     }
-    val remoteGradient = if (isDark) {
-        listOf(Color(0xFFFCD34D), Color(0xFFFBBF24), Color(0xFFF59E0B))
+    val glassFillBottom = if (isRecording) {
+        Color(0xFF05070C).copy(alpha = 0.96f)
     } else {
-        listOf(Color(0xFFFBBF24), Color(0xFFF59E0B), Color(0xFFD97706))
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.76f)
     }
-
-    val isDisabled = !isOnline || !isEnabled
-    val isRemoteBusy = isRemoteSpeaking || isLockedByRemote
-    val innerSurface = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-    val liquidBaseColor = when {
-        isDisabled -> disabledBase
-        isRemoteBusy -> if (isDark) Color(0xFF6B4A1E) else Color(0xFFFDE68A)
-        isRecording -> holdingBase
-        isOnline -> idleBase
-        else -> disabledBase
-    }
-    val baseFill = if (!isDisabled && !isRemoteBusy && !isRecording && isOnline) {
-        idleGradient
-    } else {
-        Brush.verticalGradient(listOf(liquidBaseColor, liquidBaseColor))
-    }
-    val liquidGradient = Brush.verticalGradient(
-        colors = holdingGradient
-    )
-    val ringWarmGradient = listOf(
-        Color(0xFFFFB74D),
-        Color(0xFFFF9800),
-        Color(0xFFFF7043),
-        Color(0xFFEF5350),
-        Color(0xFFE53935),
-        Color(0xFFFF8A65),
-        Color(0xFFFFB74D)
-    )
-    val neonSweep = Brush.sweepGradient(
-        colors = when {
-            isDisabled -> listOf(
-                disabledBase.copy(alpha = 0.65f),
-                disabledBase.copy(alpha = 0.9f),
-                disabledBase.copy(alpha = 0.65f)
-            )
-            isRemoteBusy -> listOf(
-                remoteGradient[0],
-                remoteGradient[1],
-                remoteGradient[2],
-                remoteGradient[0]
-            )
-            else -> ringWarmGradient
-        }
-    )
-    val remoteWaveGradient = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(
-                Color(0xFFFCD34D),
-                Color(0xFFFBBF24),
-                Color(0xFFF59E0B)
-            )
-        } else {
-            listOf(
-                Color(0xFFFDE68A),
-                Color(0xFFFBBF24),
-                Color(0xFFD97706)
-            )
-        }
-    )
-    val touchSize = buttonSize * 0.74f
-    val iconPadding = (buttonSize * 0.12f).coerceAtLeast(18.dp)
+    val touchSize = buttonSize * 0.76f
 
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(buttonSize)) {
-            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-            val innerRadius = size.minDimension / 2.5f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val outerRadius = size.minDimension * 0.46f
+            val coreRadius = size.minDimension * 0.34f
+            val pulseRadius = outerRadius * pulse
 
             drawCircle(
-                color = innerSurface,
-                radius = innerRadius,
+                color = activeColor.copy(alpha = if (disabled) 0.04f else 0.13f + pressProgress * 0.08f),
+                radius = pulseRadius,
+                center = center,
+                style = Stroke(width = 10.dp.toPx())
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        activeColor.copy(alpha = if (disabled) 0.06f else 0.22f + pressProgress * 0.12f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = outerRadius * 1.35f
+                ),
+                radius = outerRadius * 1.26f,
                 center = center
             )
-
-            val remoteWaveLevel = 0.48f + (kotlin.math.sin(waveShift * 0.6f) * 0.14f)
-            val levelFraction = when {
-                isRecording -> fraction
-                isRemoteBusy -> remoteWaveLevel.coerceIn(0.22f, 0.78f)
-                else -> 1f
-            }
-            val liquidLevel = center.y + innerRadius - (innerRadius * 2f * levelFraction)
-            val waveAmplitude = 6.dp.toPx()
-            val liquidPath = Path().apply {
-                moveTo(center.x - innerRadius, center.y + innerRadius)
-                lineTo(center.x - innerRadius, liquidLevel)
-                var x = center.x - innerRadius
-                while (x <= center.x + innerRadius) {
-                    val normalized = (x - (center.x - innerRadius)) / (innerRadius * 2f)
-                    val wave = kotlin.math.sin((normalized * Math.PI * 2).toFloat() + waveShift) * waveAmplitude
-                    lineTo(x, liquidLevel + wave)
-                    x += 4.dp.toPx()
-                }
-                lineTo(center.x + innerRadius, center.y + innerRadius)
-                close()
-            }
-
-            val clipCircle = Path().apply {
-                addOval(
-                    Rect(
-                        left = center.x - innerRadius,
-                        top = center.y - innerRadius,
-                        right = center.x + innerRadius,
-                        bottom = center.y + innerRadius
-                    )
+            drawCircle(
+                color = activeColor.copy(alpha = if (disabled) 0.34f else 0.88f),
+                radius = outerRadius,
+                center = center,
+                style = Stroke(width = 2.4.dp.toPx())
+            )
+            drawCircle(
+                color = activeColor.copy(alpha = if (disabled) 0.08f else 0.28f + pressProgress * 0.20f),
+                radius = coreRadius * (1.18f + pressProgress * 0.04f),
+                center = center,
+                style = Stroke(width = (8f + pressProgress * 4f).dp.toPx())
+            )
+            if (isRecording) {
+                drawArc(
+                    color = Color.White.copy(alpha = 0.92f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * remainingFraction,
+                    useCenter = false,
+                    topLeft = Offset(center.x - outerRadius, center.y - outerRadius),
+                    size = Size(outerRadius * 2f, outerRadius * 2f),
+                    style = Stroke(width = 4.2.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
-            clipPath(clipCircle) {
-                drawRect(brush = baseFill)
-                if (isRecording || isRemoteBusy) {
-                    drawPath(
-                        path = liquidPath,
-                        brush = if (isRemoteBusy) remoteWaveGradient else liquidGradient,
-                        alpha = if (isRemoteBusy) 0.86f else 0.95f
-                    )
-                }
+            rotate(degrees = sweepRotation, pivot = center) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            activeColor.copy(alpha = 0.0f),
+                            activeColor.copy(alpha = if (disabled) 0.16f else 0.82f),
+                            Color.Transparent
+                        ),
+                        center = center
+                    ),
+                    startAngle = -24f,
+                    sweepAngle = 56f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - outerRadius, center.y - outerRadius),
+                    size = Size(outerRadius * 2f, outerRadius * 2f),
+                    style = Stroke(width = 5.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        activeColor.copy(alpha = 0.16f + pressProgress * 0.18f),
+                        Color.Transparent
+                    ),
+                    center = Offset(center.x - coreRadius * 0.20f, center.y - coreRadius * 0.28f),
+                    radius = coreRadius * 1.15f
+                ),
+                radius = coreRadius * 1.08f,
+                center = center
+            )
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isRecording) 0.08f else 0.13f),
+                        glassFillTop,
+                        glassFillBottom
+                    ),
+                    startY = center.y - coreRadius,
+                    endY = center.y + coreRadius
+                ),
+                radius = coreRadius,
+                center = center
+            )
+            if (pressProgress > 0f) {
+                drawCircle(
+                    color = crimson.copy(alpha = 0.20f + pressProgress * 0.22f),
+                    radius = coreRadius,
+                    center = center
+                )
             }
             drawCircle(
-                color = Color(0x55FFFFFF),
-                radius = innerRadius,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        activeColor.copy(alpha = if (disabled) 0.20f else 0.95f),
+                        Color.White.copy(alpha = 0.24f),
+                        Color(0xFF334155).copy(alpha = 0.0f)
+                    ),
+                    start = Offset(center.x - coreRadius * 0.72f, center.y - coreRadius * 0.78f),
+                    end = Offset(center.x + coreRadius * 0.72f, center.y + coreRadius * 0.78f)
+                ),
+                radius = coreRadius,
                 center = center,
-                style = Stroke(width = 1.6.dp.toPx())
+                style = Stroke(width = (1.2f + pressProgress * 0.3f).dp.toPx())
+            )
+            drawCircle(
+                color = activeColor.copy(alpha = if (disabled) 0.22f else 0.72f + pressProgress * 0.14f),
+                radius = coreRadius * 0.78f,
+                center = center,
+                style = Stroke(width = 1.4.dp.toPx())
             )
 
-            rotate(degrees = borderRotation, pivot = center) {
-                drawCircle(
-                    brush = neonSweep,
-                    radius = innerRadius,
-                    center = center,
-                    style = Stroke(width = 2.4.dp.toPx())
-                )
-            }
-            drawCircle(
-                brush = neonSweep,
-                radius = innerRadius,
+            drawMicIcon(
                 center = center,
-                style = Stroke(width = 4.2.dp.toPx()),
-                alpha = 0.14f
+                size = coreRadius * 1.05f,
+                color = activeColor.copy(alpha = if (disabled) 0.42f else 0.98f),
+                glowAlpha = if (disabled) 0.06f else 0.28f + pressProgress * 0.22f
             )
         }
 
         Box(
             modifier = Modifier
                 .size(touchSize)
-                .pointerInput(isEnabled) {
+                .pointerInput(isEnabled, isOnline, isLockedByRemote) {
                     detectTapGestures(
                         onPress = {
-                            if (!isEnabled) return@detectTapGestures
+                            if (!isEnabled || !isOnline) return@detectTapGestures
                             try {
                                 onPress()
                                 awaitRelease()
@@ -259,34 +250,99 @@ fun PTTButton(
                             }
                         }
                     )
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            if (isRemoteSpeaking) {
-                Icon(
-                    painter = painterResource(id = R.drawable.speaker),
-                    contentDescription = stringResource(R.string.ptt_button_content_description),
-                    modifier = Modifier
-                        .padding(iconPadding)
-                        .fillMaxSize(),
-                    tint = Color(0xFFBDBDBD)
-                )
-            } else {
-                AndroidView(
-                    factory = { ctx ->
-                        GifImageView(ctx).apply {
-                            setImageResource(R.drawable.ptt_icone)
-                            scaleType = ImageView.ScaleType.FIT_CENTER
-                        }
-                    },
-                    update = { gifView ->
-                        gifView.alpha = if (isEnabled) 1f else 0.45f
-                    },
-                    modifier = Modifier
-                        .padding(iconPadding)
-                        .fillMaxSize()
-                )
-            }
-        }
+                }
+        )
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMicIcon(
+    center: Offset,
+    size: Float,
+    color: Color,
+    glowAlpha: Float
+) {
+    val stroke = Stroke(width = size * 0.08f, cap = StrokeCap.Round)
+    val glowStroke = Stroke(width = size * 0.18f, cap = StrokeCap.Round)
+    val micWidth = size * 0.34f
+    val micHeight = size * 0.58f
+    val micTopLeft = Offset(center.x - micWidth / 2f, center.y - micHeight * 0.62f)
+
+    drawRoundRect(
+        color = color.copy(alpha = glowAlpha),
+        topLeft = micTopLeft,
+        size = Size(micWidth, micHeight),
+        cornerRadius = CornerRadius(micWidth / 2f, micWidth / 2f),
+        style = glowStroke
+    )
+    drawRoundRect(
+        color = color.copy(alpha = 0.16f),
+        topLeft = micTopLeft,
+        size = Size(micWidth, micHeight),
+        cornerRadius = CornerRadius(micWidth / 2f, micWidth / 2f)
+    )
+    drawRoundRect(
+        color = color,
+        topLeft = micTopLeft,
+        size = Size(micWidth, micHeight),
+        cornerRadius = CornerRadius(micWidth / 2f, micWidth / 2f),
+        style = stroke
+    )
+    drawArc(
+        color = color.copy(alpha = glowAlpha),
+        startAngle = 24f,
+        sweepAngle = 132f,
+        useCenter = false,
+        topLeft = Offset(center.x - size * 0.34f, center.y - size * 0.18f),
+        size = Size(size * 0.68f, size * 0.52f),
+        style = glowStroke
+    )
+    drawArc(
+        color = color,
+        startAngle = 24f,
+        sweepAngle = 132f,
+        useCenter = false,
+        topLeft = Offset(center.x - size * 0.34f, center.y - size * 0.18f),
+        size = Size(size * 0.68f, size * 0.52f),
+        style = stroke
+    )
+    drawLine(
+        color = color.copy(alpha = glowAlpha),
+        start = Offset(center.x, center.y + size * 0.24f),
+        end = Offset(center.x, center.y + size * 0.46f),
+        strokeWidth = size * 0.18f,
+        cap = StrokeCap.Round
+    )
+    drawLine(
+        color = color,
+        start = Offset(center.x, center.y + size * 0.24f),
+        end = Offset(center.x, center.y + size * 0.46f),
+        strokeWidth = size * 0.08f,
+        cap = StrokeCap.Round
+    )
+    drawLine(
+        color = color.copy(alpha = glowAlpha),
+        start = Offset(center.x - size * 0.22f, center.y + size * 0.48f),
+        end = Offset(center.x + size * 0.22f, center.y + size * 0.48f),
+        strokeWidth = size * 0.18f,
+        cap = StrokeCap.Round
+    )
+    drawLine(
+        color = color,
+        start = Offset(center.x - size * 0.22f, center.y + size * 0.48f),
+        end = Offset(center.x + size * 0.22f, center.y + size * 0.48f),
+        strokeWidth = size * 0.08f,
+        cap = StrokeCap.Round
+    )
+    repeat(2) { index ->
+        val radius = size * (0.52f + index * 0.16f)
+        drawArc(
+            color = color.copy(alpha = 0.26f - index * 0.08f),
+            startAngle = -38f,
+            sweepAngle = 76f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius / 2f, center.y - radius / 2f),
+            size = Size(radius, radius),
+            style = Stroke(width = size * 0.045f, cap = StrokeCap.Round)
+        )
     }
 }

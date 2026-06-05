@@ -8,9 +8,9 @@ import androidx.compose.runtime.Composable
 import pro.devapp.walkietalkiek.core.settings.ThemeColor
 
 private fun paletteFor(themeColor: ThemeColor): AccentPalette = when (themeColor) {
-    ThemeColor.ORANGE -> OrangePalette
-    ThemeColor.PURPLE -> PurplePalette
     ThemeColor.BLUE -> BluePalette
+    ThemeColor.GREEN -> GreenPalette
+    ThemeColor.PURPLE -> PurplePalette
 }
 
 private fun buildDarkColorScheme(palette: AccentPalette) = darkColorScheme(
@@ -23,7 +23,7 @@ private fun buildDarkColorScheme(palette: AccentPalette) = darkColorScheme(
     primaryContainer = palette.primary.copy(alpha = 0.22f),
     secondaryContainer = palette.secondary.copy(alpha = 0.2f),
     tertiaryContainer = palette.tertiary.copy(alpha = 0.2f),
-    outline = TextMuted.copy(alpha = 0.55f),
+    outline = palette.primary.copy(alpha = 0.34f),
     onPrimaryContainer = TextLight,
     onSecondaryContainer = TextLight,
     onTertiaryContainer = TextLight,
@@ -60,7 +60,7 @@ private fun buildLightColorScheme(palette: AccentPalette) = lightColorScheme(
 @Composable
 fun DroidPTTTheme(
     darkTheme: Boolean = true,
-    themeColor: ThemeColor = ThemeColor.ORANGE,
+    themeColor: ThemeColor = ThemeColor.BLUE,
     typography: Typography = Typography,
     // Dynamic color is available on Android 12+
     dynamicColor: Boolean = true,

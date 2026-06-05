@@ -9,6 +9,8 @@ import pro.devapp.walkietalkiek.core.flags.FeatureFlagsRepository
 import pro.devapp.walkietalkiek.core.mvi.MviViewModel
 import pro.devapp.walkietalkiek.core.settings.AppLanguage
 import pro.devapp.walkietalkiek.core.settings.AppSettingsRepository
+import pro.devapp.walkietalkiek.feature.ptt.data.TransmissionHistoryRepository
+import pro.devapp.walkietalkiek.feature.ptt.data.TransmissionSessionType
 import pro.devapp.walkietalkiek.feature.ptt.model.PttAction
 import pro.devapp.walkietalkiek.feature.ptt.model.PttEvent
 import pro.devapp.walkietalkiek.feature.ptt.model.PttScreenState
@@ -27,7 +29,8 @@ internal class PttViewModel(
     private val messageController: MessageController,
     private val pttFloorRepository: PttFloorRepository,
     private val voicePlayer: VoicePlayer,
-    private val appSettingsRepository: AppSettingsRepository
+    private val appSettingsRepository: AppSettingsRepository,
+    private val transmissionHistoryRepository: TransmissionHistoryRepository
 ): MviViewModel<PttScreenState, PttAction, PttEvent>(
     actionProcessor = actionProcessor
 ) {
@@ -51,6 +54,10 @@ internal class PttViewModel(
     private var hasClusterTopologySignal: Boolean = false
     private var isClusterStabilizationArmed: Boolean = false
     private var collectorsStarted = false
+    private var outgoingSessionStartElapsedMs: Long? = null
+    private var outgoingSessionStartTimestampMs: Long = 0L
+    private var incomingSessionStartElapsedMs: Long? = null
+    private var incomingSessionStartTimestampMs: Long = 0L
 
     fun startCollectingConnectedDevices() {
         if (collectorsStarted) return
@@ -130,6 +137,7 @@ internal class PttViewModel(
         }
         viewModelScope.launch {
             state.collect { current ->
+                trackTransmissionHistory(current)
                 if (current.isRecording) {
                     if (talkTimerJob?.isActive != true) {
                         startTalkTimer()
@@ -186,6 +194,57 @@ internal class PttViewModel(
                     remoteSpeakingWatchdogJob = null
                 }
             }
+        }
+    }
+
+    private fun trackTransmissionHistory(current: PttScreenState) {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (current.isRecording && outgoingSessionStartElapsedMs == null) {
+            outgoingSessionStartElapsedMs = nowElapsed
+            outgoingSessionStartTimestampMs = System.currentTimeMillis()
+        } else if (!current.isRecording && outgoingSessionStartElapsedMs != null) {
+            val startedAtElapsed = outgoingSessionStartElapsedMs ?: nowElapsed
+            val startedAtTimestamp = outgoingSessionStartTimestampMs
+            outgoingSessionStartElapsedMs = null
+            outgoingSessionStartTimestampMs = 0L
+            logTransmissionSession(
+                sessionType = TransmissionSessionType.Outgoing,
+                timestamp = startedAtTimestamp,
+                elapsedMs = nowElapsed - startedAtElapsed
+            )
+        }
+
+        val isIncoming = current.isRemoteSpeaking && !current.isRecording
+        if (isIncoming && incomingSessionStartElapsedMs == null) {
+            incomingSessionStartElapsedMs = nowElapsed
+            incomingSessionStartTimestampMs = System.currentTimeMillis()
+        } else if (!isIncoming && incomingSessionStartElapsedMs != null) {
+            val startedAtElapsed = incomingSessionStartElapsedMs ?: nowElapsed
+            val startedAtTimestamp = incomingSessionStartTimestampMs
+            incomingSessionStartElapsedMs = null
+            incomingSessionStartTimestampMs = 0L
+            logTransmissionSession(
+                sessionType = TransmissionSessionType.Incoming,
+                timestamp = startedAtTimestamp,
+                elapsedMs = nowElapsed - startedAtElapsed
+            )
+        }
+    }
+
+    private fun logTransmissionSession(
+        sessionType: TransmissionSessionType,
+        timestamp: Long,
+        elapsedMs: Long
+    ) {
+        if (timestamp <= 0L || elapsedMs < MIN_LOGGED_TRANSMISSION_MS) {
+            return
+        }
+        viewModelScope.launch {
+            transmissionHistoryRepository.logTransmission(
+                sessionType = sessionType,
+                timestamp = timestamp,
+                durationSeconds = ((elapsedMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+            )
         }
     }
 
@@ -328,3 +387,4 @@ private const val FLOOR_REQUEST_RETRY_MS = 900L
 private const val REMOTE_SPEAKING_TIMEOUT_MS = 850L
 private const val REMOTE_SPEAKING_WATCHDOG_INTERVAL_MS = 130L
 private const val CLUSTER_STABILIZATION_POPUP_MS = 2400L
+private const val MIN_LOGGED_TRANSMISSION_MS = 180L

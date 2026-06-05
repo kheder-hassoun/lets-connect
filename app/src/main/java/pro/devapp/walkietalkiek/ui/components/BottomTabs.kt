@@ -10,9 +10,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,8 +58,7 @@ fun BottomTabs(
     onAction: (MainScreenAction) -> Unit = {}
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val accentAlt = MaterialTheme.colorScheme.tertiary
-    val indicatorColor = accent.copy(alpha = 0.16f)
+    val indicatorColor = Color.Transparent
 
     val view = LocalView.current
     val density = LocalDensity.current
@@ -81,8 +82,8 @@ fun BottomTabs(
         emptyList()
     }
     val isPttSelected = screenState.currentTab == MainTab.PTT
-    val pttFabSize = 60.dp
-    val pttBarGap = 68.dp
+    val pttFabSize = 54.dp
+    val pttBarGap = 64.dp
 
     val pulseTransition = rememberInfiniteTransition(label = "ptt-fab")
     val pulseScale by pulseTransition.animateFloat(
@@ -98,33 +99,33 @@ fun BottomTabs(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = bottomInset + 12.dp)
+            .padding(start = 18.dp, top = 8.dp, end = 18.dp, bottom = bottomInset + 14.dp)
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 20.dp),
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
-            tonalElevation = 10.dp,
-            shadowElevation = 12.dp
+                .padding(top = 18.dp),
+            shape = RoundedCornerShape(32.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.30f),
+            tonalElevation = 12.dp,
+            shadowElevation = 18.dp
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        brush = Brush.horizontalGradient(
+                        brush = Brush.verticalGradient(
                             colors = listOf(
-                                accent.copy(alpha = 0.14f),
-                                accentAlt.copy(alpha = 0.10f),
-                                Color.Transparent
+                                Color.White.copy(alpha = 0.045f),
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.46f),
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.24f)
                             )
                         )
                     )
                     .border(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.26f),
-                        shape = RoundedCornerShape(26.dp)
+                        color = accent.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(32.dp)
                     )
             ) {
                 NavigationBar(
@@ -160,78 +161,69 @@ fun BottomTabs(
         }
 
         if (pttTab != null) {
-            Surface(
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .zIndex(2f),
-                shape = CircleShape,
-                color = if (isPttSelected) {
-                    accent
-                } else {
-                    MaterialTheme.colorScheme.surface
-                },
-                tonalElevation = 14.dp,
-                shadowElevation = 14.dp
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(pttFabSize)
-                        .border(
-                            width = 1.4.dp,
-                            color = if (isPttSelected) {
-                                accent.copy(alpha = 0.78f)
+                    .size(pttFabSize)
+                    .zIndex(2f)
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = if (isPttSelected) {
+                                listOf(
+                                    accent.copy(alpha = 0.38f),
+                                    accent.copy(alpha = 0.12f),
+                                    Color.Transparent
+                                )
                             } else {
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.34f)
-                            },
-                            shape = CircleShape
-                        )
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = if (isPttSelected) {
-                                    listOf(
-                                        accent.copy(alpha = 0.92f),
-                                        accentAlt.copy(alpha = 0.78f)
-                                    )
-                                } else {
-                                    listOf(
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f),
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
-                                    )
-                                }
-                            ),
-                            shape = CircleShape
-                        )
-                        .padding(14.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(pttTab.icon),
-                        contentDescription = stringResource(pttTab.titleRes),
-                        tint = if (isPttSelected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        modifier = Modifier
-                            .matchParentSize()
-                            .scale(if (isPttSelected) pulseScale else 1f)
+                                listOf(
+                                    Color.White.copy(alpha = 0.08f),
+                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.24f),
+                                    Color.Transparent
+                                )
+                            }
+                        ),
+                        shape = CircleShape
                     )
-                }
+                    .padding(13.dp)
+            ) {
+                Icon(
+                    painter = painterResource(pttTab.icon),
+                    contentDescription = stringResource(pttTab.titleRes),
+                    tint = if (isPttSelected) {
+                        Color.White
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .matchParentSize()
+                        .scale(if (isPttSelected) pulseScale else 1f)
+                )
             }
 
-            Text(
-                text = stringResource(R.string.tab_talk),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (isPttSelected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (isPttSelected) {
-                    accent
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
-                },
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = pttFabSize + 6.dp)
-                    .zIndex(3f)
-            )
+                    .padding(top = pttFabSize + 3.dp)
+                    .zIndex(3f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = stringResource(R.string.tab_talk),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isPttSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isPttSelected) {
+                        Color.White
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                    }
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 3.dp)
+                        .size(if (isPttSelected) 4.5.dp else 0.dp)
+                        .background(accent, CircleShape)
+                )
+            }
 
             Box(
                 modifier = Modifier
@@ -272,21 +264,32 @@ private fun RowScope.BottomTabItem(
             )
         },
         label = {
-            Text(
-                text = stringResource(tab.titleRes),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                textAlign = TextAlign.Center
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = stringResource(tab.titleRes),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 3.dp)
+                        .width(if (isSelected) 12.dp else 0.dp)
+                        .height(3.dp)
+                        .background(accent, CircleShape)
+                )
+            }
         },
         colors = NavigationBarItemDefaults.colors(
             selectedIconColor = accent,
-            selectedTextColor = accent,
+            selectedTextColor = Color.White,
             indicatorColor = indicatorColor,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-            unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.74f),
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.74f)
         )
     )
 }

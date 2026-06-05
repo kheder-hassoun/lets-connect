@@ -3,8 +3,10 @@ package pro.devapp.walkietalkiek.feature.ptt.di
 import org.koin.androidx.viewmodel.dsl.viewModelOf
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.factoryOf
+import org.koin.core.module.dsl.singleOf
 import pro.devapp.walkietalkiek.feature.ptt.PttActionProcessor
 import pro.devapp.walkietalkiek.feature.ptt.PttViewModel
+import pro.devapp.walkietalkiek.feature.ptt.data.TransmissionHistoryRepository
 import pro.devapp.walkietalkiek.feature.ptt.factory.PttInitStateFactory
 import pro.devapp.walkietalkiek.feature.ptt.reducer.ClusterStatusChangedReducer
 import pro.devapp.walkietalkiek.feature.ptt.reducer.ClusterStabilizationChangedReducer
@@ -28,6 +30,7 @@ fun Module.registerPttDi() {
 
 private fun Module.factoryDi() {
     factoryOf(::PttInitStateFactory)
+    singleOf(::TransmissionHistoryRepository)
 }
 
 private fun Module.reducersDi() {
