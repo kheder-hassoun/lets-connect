@@ -8,59 +8,86 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import pro.devapp.walkietalkiek.MainActivity
 import pro.devapp.walkietalkiek.R
+import pro.devapp.walkietalkiek.engine.LinkState
+import pro.devapp.walkietalkiek.link.SavedPeer
+import pro.devapp.walkietalkiek.protocol.FloorState
+import timber.log.Timber
 
 class NotificationController(private val context: Context) {
 
-    companion object {
-        const val NOTIFICATION_ID = 233
-        const val CHANNEL_ID = "WalkieService"
-        const val CHANEL_NAME = "WalkieTalkie"
+    fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            context.getString(R.string.notification_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            setSound(null, null)
+            setShowBadge(false)
+        }
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
-    fun createNotification(): Notification {
-        val notificationIntent = Intent(context, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
+    fun build(state: LinkState, peer: SavedPeer?): Notification {
+        val open = PendingIntent.getActivity(
             context,
             0,
-            notificationIntent,
-            PendingIntent.FLAG_MUTABLE
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-
-        val builder = NotificationCompat.Builder(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            builder.setChannelId(CHANNEL_ID)
-        }
-        return builder.setContentTitle(context.resources.getString(R.string.app_name))
-//            .setContentText(timeStr)
-            .setSmallIcon(R.mipmap.ic_launcher)
-//            .setCustomContentView(customRemoteViews)
-            .setContentIntent(pendingIntent)
+        val goOffline = PendingIntent.getService(
+            context,
+            1,
+            Intent(context, LinkService::class.java).setAction(LinkService.ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title(state, peer))
+            .setContentText(text(state))
+            .setContentIntent(open)
+            .addAction(0, context.getString(R.string.action_go_offline), goOffline)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setAutoCancel(false)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            //  .setDefaults(Notification.DEFAULT_ALL)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setSound(null)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
 
-    fun createNotificationChanel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val notificationChannel = NotificationChannel(
-                CHANNEL_ID,
-                CHANEL_NAME,
-                NotificationManager.IMPORTANCE_HIGH
-            )
-            notificationChannel.setSound(null, null)
-            notificationChannel.setShowBadge(false)
-            notificationChannel.importance = NotificationManager.IMPORTANCE_LOW
-            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                notificationChannel
-            )
+    fun update(state: LinkState, peer: SavedPeer?) {
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, build(state, peer))
+        }.onFailure { Timber.w(it, "notification update failed") }
+    }
+
+    private fun title(state: LinkState, peer: SavedPeer?): String {
+        val name = (state as? LinkState.Connected)?.peer?.displayName ?: peer?.name ?: peer?.host
+        return when (state) {
+            is LinkState.Connected -> when (state.floor) {
+                is FloorState.Listening -> context.getString(R.string.notification_peer_talking, name)
+                is FloorState.Talking -> context.getString(R.string.status_you_are_talking)
+                else -> context.getString(R.string.notification_connected_to, name)
+            }
+            is LinkState.Connecting, is LinkState.Reconnecting ->
+                context.getString(R.string.notification_connecting_to, name)
+            is LinkState.Waiting -> context.getString(R.string.status_waiting_for_device)
+            LinkState.Stopped -> context.getString(R.string.status_offline)
         }
+    }
+
+    private fun text(state: LinkState): String = when (state) {
+        is LinkState.Connected -> context.getString(R.string.notification_ready)
+        is LinkState.Reconnecting -> context.getString(R.string.notification_reconnecting)
+        else -> context.getString(R.string.notification_online)
+    }
+
+    companion object {
+        const val NOTIFICATION_ID = 233
+        private const val CHANNEL_ID = "link"
     }
 }

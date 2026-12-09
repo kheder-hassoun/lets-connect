@@ -5,6 +5,9 @@
 # Markdown
 *.md
 !README.md
+!docs/protocol-*.md
+!docs/BUILD_AND_INSTALL.md
+!docs/HOW_IT_WORKS.md
 
 **/kh-files/
 /kh-files/

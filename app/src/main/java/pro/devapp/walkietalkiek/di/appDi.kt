@@ -2,69 +2,48 @@ package pro.devapp.walkietalkiek.di
 
 import org.koin.androidx.viewmodel.dsl.viewModelOf
 import org.koin.core.module.Module
-import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.module
-import pro.devapp.walkietalkiek.core.flags.FeatureFlagsRepository
-import pro.devapp.walkietalkiek.MainViewMode
-import pro.devapp.walkietalkiek.PermissionState
 import pro.devapp.walkietalkiek.core.diagnostics.DeviceLogStore
-import pro.devapp.walkietalkiek.core.mvi.CoroutineContextProvider
 import pro.devapp.walkietalkiek.core.settings.AppSettingsRepository
-import pro.devapp.walkietalkiek.factory.MainScreenInitStateFactory
-import pro.devapp.walkietalkiek.factory.MainTabsFactory
-import pro.devapp.walkietalkiek.feature.chat.di.registerChatDi
-import pro.devapp.walkietalkiek.feature.ptt.di.registerPttDi
-import pro.devapp.walkietalkiek.reducers.ChangeScreenReducer
-import pro.devapp.walkietalkiek.reducers.CheckPermissionsReducer
-import pro.devapp.walkietalkiek.reducers.InitAppReducer
-import pro.devapp.walkietalkiek.reducers.MainActionProcessor
-import pro.devapp.walkietalkiek.serivce.network.di.registerServiceNetworkDi
+import pro.devapp.walkietalkiek.link.AudioRouteManager
+import pro.devapp.walkietalkiek.link.IdentityStore
+import pro.devapp.walkietalkiek.link.LinkPreferences
+import pro.devapp.walkietalkiek.link.LinkRepository
+import pro.devapp.walkietalkiek.link.NetworkMonitor
+import pro.devapp.walkietalkiek.link.TonePlayer
 import pro.devapp.walkietalkiek.service.NotificationController
-import pro.devapp.walkietalkiek.service.voice.di.registerVoiceDi
+import pro.devapp.walkietalkiek.ui.MainViewModel
+import pro.devapp.walkietalkiek.ui.chat.ChatViewModel
+import pro.devapp.walkietalkiek.ui.pair.PairViewModel
+import pro.devapp.walkietalkiek.ui.settings.SettingsViewModel
+import pro.devapp.walkietalkiek.ui.talk.TalkViewModel
 
 val appModule: Module = module {
-    coreDi()
-    factoriesDi()
-    viewModelsDi()
-    reducersDi()
-    registerPttDi()
-    registerServiceNetworkDi()
-    registerVoiceDi()
-    registerChatDi()
+    coreModule()
+    linkModule()
+    viewModels()
 }
 
-private fun Module.coreDi() {
-    factoryOf(::CoroutineContextProvider)
-    factoryOf(::PermissionState)
-    factoryOf(::NotificationController)
+private fun Module.coreModule() {
     single { AppSettingsRepository(get()) }
-    singleOf(::FeatureFlagsRepository)
     singleOf(::DeviceLogStore)
+    singleOf(::NotificationController)
 }
 
-private fun Module.factoriesDi() {
-    factoryOf(::MainScreenInitStateFactory)
-    factoryOf(::MainTabsFactory)
+private fun Module.linkModule() {
+    singleOf(::IdentityStore)
+    singleOf(::LinkPreferences)
+    singleOf(::NetworkMonitor)
+    singleOf(::TonePlayer)
+    singleOf(::AudioRouteManager)
+    singleOf(::LinkRepository)
 }
 
-private fun Module.viewModelsDi() {
-    viewModelOf(::MainViewMode)
-}
-
-private fun Module.reducersDi() {
-    factoryOf(::ChangeScreenReducer)
-    factoryOf(::InitAppReducer)
-    factoryOf(::CheckPermissionsReducer)
-    factory {
-        MainActionProcessor(
-            reducers = setOf(
-                get(ChangeScreenReducer::class),
-                get(InitAppReducer::class),
-                get(CheckPermissionsReducer::class)
-            ),
-            initStateFactory = get(),
-            coroutineContextProvider = get()
-        )
-    }
+private fun Module.viewModels() {
+    viewModelOf(::MainViewModel)
+    viewModelOf(::PairViewModel)
+    viewModelOf(::TalkViewModel)
+    viewModelOf(::ChatViewModel)
+    viewModelOf(::SettingsViewModel)
 }

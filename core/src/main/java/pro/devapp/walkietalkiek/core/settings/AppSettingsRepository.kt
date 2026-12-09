@@ -37,6 +37,14 @@ class AppSettingsRepository(
         persist(updated)
     }
 
+    fun updateThemeMode(themeMode: ThemeMode) {
+        val updated = _settings.value.copy(
+            themeMode = themeMode
+        )
+        _settings.value = updated
+        persist(updated)
+    }
+
     fun updateThemeColor(themeColor: ThemeColor) {
         val updated = _settings.value.copy(
             themeColor = themeColor
@@ -75,6 +83,7 @@ class AppSettingsRepository(
         val toneEnabled = prefs.getBoolean(KEY_TONE_ENABLED, true)
         val themeName = prefs.getString(KEY_THEME_COLOR, ThemeColor.BLUE.name)
         val showWelcomeTutorial = prefs.getBoolean(KEY_SHOW_WELCOME_TUTORIAL, true)
+        val themeModeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
         val languageCode = if (prefs.contains(KEY_APP_LANGUAGE)) {
             prefs.getString(KEY_APP_LANGUAGE, AppLanguage.ENGLISH.code)
         } else {
@@ -84,6 +93,7 @@ class AppSettingsRepository(
             talkDurationSeconds = talkDuration,
             toneEnabled = toneEnabled,
             themeColor = ThemeColor.entries.firstOrNull { it.name == themeName } ?: ThemeColor.BLUE,
+            themeMode = ThemeMode.entries.firstOrNull { it.name == themeModeName } ?: ThemeMode.SYSTEM,
             appLanguage = AppLanguage.entries.firstOrNull { it.code == languageCode } ?: AppLanguage.ENGLISH,
             showWelcomeTutorial = showWelcomeTutorial
         )
@@ -110,6 +120,7 @@ class AppSettingsRepository(
             .putInt(KEY_TALK_DURATION, settings.talkDurationSeconds)
             .putBoolean(KEY_TONE_ENABLED, settings.toneEnabled)
             .putString(KEY_THEME_COLOR, settings.themeColor.name)
+            .putString(KEY_THEME_MODE, settings.themeMode.name)
             .putString(KEY_APP_LANGUAGE, settings.appLanguage.code)
             .putBoolean(KEY_SHOW_WELCOME_TUTORIAL, settings.showWelcomeTutorial)
             .apply()
@@ -120,6 +131,7 @@ class AppSettingsRepository(
         const val KEY_TALK_DURATION = "talk_duration_seconds"
         const val KEY_TONE_ENABLED = "tone_enabled"
         const val KEY_THEME_COLOR = "theme_color"
+        const val KEY_THEME_MODE = "theme_mode"
         const val KEY_APP_LANGUAGE = "app_language"
         const val KEY_SHOW_WELCOME_TUTORIAL = "show_welcome_tutorial"
     }
@@ -129,9 +141,13 @@ data class AppSettings(
     val talkDurationSeconds: Int = 10,
     val toneEnabled: Boolean = true,
     val themeColor: ThemeColor = ThemeColor.BLUE,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val appLanguage: AppLanguage = AppLanguage.ENGLISH,
     val showWelcomeTutorial: Boolean = true
 )
+
+/** Follow the phone's light/dark setting, or force one. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 enum class ThemeColor(val title: String) {
     BLUE("Blue"),

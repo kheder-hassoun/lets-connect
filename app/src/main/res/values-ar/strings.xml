@@ -1,30 +1,147 @@
 <resources>
     <string name="app_name">Let\'s-Connect</string>
-    <string name="role_admin">أدمن</string>
-    <string name="role_user">مستخدم</string>
-    <string name="network_connected">متصل</string>
-    <string name="network_scanning">جارٍ البحث</string>
-    <string name="tab_settings">الإعدادات</string>
-    <string name="tab_chat">الدردشة</string>
-    <string name="tab_ptt">التحدث</string>
+    <string name="back">رجوع</string>
+    <string name="copy">نسخ</string>
+    <string name="copied">تم النسخ</string>
+    <string name="cancel">إلغاء</string>
+
+    <!-- Notification -->
+    <string name="notification_channel_name">حالة الاتصال</string>
+    <string name="notification_connected_to">متصل بـ %1$s</string>
+    <string name="notification_connecting_to">جارٍ الاتصال بـ %1$s…</string>
+    <string name="notification_peer_talking">%1$s يتحدث</string>
+    <string name="notification_ready">افتح التطبيق واضغط مطولًا على الزر للتحدث</string>
+    <string name="notification_reconnecting">انقطع الاتصال، جارٍ إعادة الاتصال</string>
+    <string name="notification_online">متصل بالشبكة</string>
+    <string name="action_go_offline">قطع الاتصال</string>
+    <string name="action_go_online">الاتصال</string>
+
+    <!-- Link status -->
+    <string name="status_offline">غير متصل</string>
+    <string name="status_waiting_for_device">بانتظار جهاز</string>
+    <string name="status_connecting">جارٍ الاتصال…</string>
+    <string name="status_reconnecting">إعادة المحاولة خلال %1$d ث</string>
+    <string name="status_connected">متصل</string>
+    <string name="status_connected_rtt">متصل · %1$d م.ث</string>
+    <string name="status_you_are_talking">أنت تتحدث</string>
+
+    <!-- Tabs -->
     <string name="tab_talk">تحدث</string>
-    <string name="tab_about">حول</string>
-    <string name="tab_status">الحالة</string>
-    <string name="tab_ptt_live">البث المباشر</string>
+    <string name="tab_chat">دردشة</string>
+    <string name="tab_settings">الإعدادات</string>
+
+    <!-- Permissions -->
+    <string name="perm_title">الوصول إلى الميكروفون</string>
+    <string name="perm_body">يستخدم Let\'s-Connect الميكروفون فقط أثناء ضغطك على زر التحدث. يحتاج أندرويد إلى إذنك أولًا.</string>
+    <string name="perm_grant">السماح بالميكروفون</string>
+    <string name="perm_denied_body">الوصول إلى الميكروفون متوقف. فعّله من إعدادات التطبيق للمتابعة.</string>
+    <string name="perm_open_settings">فتح إعدادات التطبيق</string>
+
+    <!-- Pairing -->
+    <string name="pair_title">إقران جهاز</string>
+    <string name="pair_subtitle">يجب أن يتمكن الهاتفان من الوصول إلى بعضهما: نفس شبكة Wi-Fi، أو نفس شبكة NetBird عبر الإنترنت.</string>
+    <string name="pair_this_device">هذا الجهاز</string>
+    <string name="pair_fingerprint">البصمة</string>
+    <string name="pair_addresses">يمكن الوصول إليه عبر</string>
+    <string name="pair_no_addresses">لا يوجد اتصال بالشبكة</string>
+    <string name="pair_overlay_badge">NetBird</string>
+    <string name="pair_connect_title">الاتصال بجهاز</string>
+    <string name="pair_connect_body">أدخل عنوان الهاتف الآخر. للاتصال عبر الإنترنت استخدم عنوان NetBird الخاص به (100.x.x.x).</string>
+    <string name="pair_host_label">عنوان IP أو اسم المضيف</string>
+    <string name="pair_port_label">المنفذ</string>
+    <string name="pair_connect_button">اتصال</string>
+    <string name="pair_host_invalid">أدخل عنوان IP أو اسم مضيف</string>
+    <string name="pair_port_invalid">يجب أن يكون المنفذ بين 1 و 65535</string>
+    <string name="pair_accept_title">السماح لجهاز بالاتصال بي</string>
+    <string name="pair_accept_body">فعّل هذا الخيار، ثم اضغط «اتصال» على الهاتف الآخر. أول جهاز يتصل سيتم إقرانه.</string>
+    <string name="pair_accept_switch">السماح بجهاز جديد</string>
+    <string name="pair_waiting">بانتظار اتصال جهاز…</string>
+    <string name="pair_connecting">جارٍ الاتصال بـ %1$s…</string>
+    <string name="pair_retrying">تعذّر الوصول إلى %1$s. إعادة المحاولة خلال %2$d ث.</string>
+    <string name="pair_last_error">آخر خطأ: %1$s</string>
+    <string name="pair_offline_hint">أنت غير متصل. اتصل بالشبكة لإقران جهاز.</string>
+
+    <!-- Talk -->
+    <string name="talk_hold">اضغط مطولًا للتحدث</string>
+    <string name="talk_requesting">جارٍ حجز القناة…</string>
+    <string name="talk_talking">تتحدث الآن</string>
+    <string name="talk_listening">%1$s يتحدث</string>
+    <string name="talk_not_connected">غير متصل</string>
+    <string name="talk_remaining">متبقٍ %1$d ث</string>
+    <string name="talk_speaker">مكبّر الصوت</string>
+    <string name="talk_earpiece">سماعة الأذن</string>
+    <string name="talk_stats">مُرسل %1$d · مُستقبل %2$d · مُسقط %3$d · تخزين %4$d م.ث</string>
+    <string name="talk_offline_title">أنت غير متصل</string>
+    <string name="talk_offline_body">اتصل بالشبكة ليتمكن %1$s من الوصول إليك.</string>
+
+    <!-- One-off notices -->
+    <string name="notice_busy">الجهاز الآخر يتحدث. انتظر حتى ينتهي.</string>
+    <string name="notice_collision">ضغطتما معًا في نفس اللحظة، وحصل الجهاز الآخر على القناة.</string>
+    <string name="notice_timeout">لم يرد الجهاز الآخر.</string>
+    <string name="notice_not_connected">غير متصل بالجهاز الآخر.</string>
+    <string name="notice_max_talk">تم الوصول إلى الحد الأقصى لمدة التحدث.</string>
+    <string name="notice_paired">تم الإقران مع %1$s</string>
+    <string name="notice_rejected_peer">تم رفض اتصال من جهاز غير معروف (%1$s)</string>
+    <string name="notice_rejected_by_peer">رفض الجهاز الآخر الاتصال. فعّل «السماح بجهاز جديد» عليه، أو احذف الإقران وأعد الإقران.</string>
+    <string name="notice_port_in_use">المنفذ %1$d مستخدم من تطبيق آخر. أغلقه ثم اتصل مجددًا.</string>
+
+    <!-- Chat -->
+    <string name="chat_hint">رسالة</string>
+    <string name="chat_send">إرسال</string>
+    <string name="chat_empty">لا توجد رسائل بعد. قل مرحبًا!</string>
+    <string name="chat_not_connected">يمكنك إرسال الرسائل أثناء الاتصال.</string>
+    <string name="chat_status_sending">جارٍ الإرسال</string>
+    <string name="chat_status_delivered">تم التسليم</string>
+    <string name="chat_status_failed">لم يتم التسليم</string>
+
+    <!-- Settings -->
+    <string name="settings_device">هذا الجهاز</string>
+    <string name="settings_device_name">اسم الجهاز</string>
+    <string name="settings_save">حفظ</string>
+    <string name="settings_peer">الجهاز المقترن</string>
+    <string name="settings_peer_address">العنوان</string>
+    <string name="settings_forget">حذف الإقران</string>
+    <string name="settings_forget_title">حذف إقران هذا الجهاز؟</string>
+    <string name="settings_forget_body">ستحتاج إلى الإقران من جديد للتحدث مع %1$s.</string>
+    <string name="settings_talk">التحدث</string>
+    <string name="settings_max_talk">الحد الأقصى لمدة التحدث</string>
+    <string name="settings_seconds">%1$d ث</string>
+    <string name="settings_tones">نغمات التحدث</string>
+    <string name="settings_tones_body">صفّارة قصيرة عند حصولك على القناة وعند انتهاء الطرف الآخر</string>
+    <string name="settings_appearance">المظهر</string>
+    <string name="settings_accent">لون التمييز</string>
+    <string name="settings_language">اللغة</string>
+    <string name="language_en">English</string>
+    <string name="language_ar">العربية</string>
+    <string name="color_blue">أزرق</string>
+    <string name="color_green">أخضر</string>
+    <string name="color_purple">بنفسجي</string>
+    <string name="settings_connection">الاتصال</string>
+    <string name="settings_online_body">متصل: يمكن لجهازك المقترن الوصول إليك حتى عندما يعمل التطبيق في الخلفية.</string>
+    <string name="settings_offline_body">غير متصل: لا يمكن لأحد الوصول إليك.</string>
+    <string name="settings_diagnostics">التشخيص</string>
+    <string name="settings_share_logs">مشاركة السجلات</string>
+    <string name="settings_clear_logs">مسح السجلات</string>
+    <string name="settings_logs_cleared">تم مسح السجلات</string>
+    <string name="settings_about">حول التطبيق</string>
+    <string name="settings_version">الإصدار %1$s</string>
+    <string name="settings_protocol">البروتوكول v%1$d · المنفذ %2$d</string>
+
+    <!-- About -->
     <string name="about_version_format">الإصدار %1$s (%2$d)</string>
-    <string name="about_subtitle">تطبيق اتصال صوتي ودردشة للأجهزة القريبة.</string>
+    <string name="about_subtitle">اضغط للتحدث ودردشة بين أجهزتك، عبر Wi-Fi أو عبر الإنترنت.</string>
     <string name="about_core_features_title">الميزات الأساسية</string>
-    <string name="about_feature_ptt_audio">صوت اضغط للتحدث</string>
-    <string name="about_feature_peer_discovery">اكتشاف الأجهزة على الشبكة المحلية</string>
-    <string name="about_feature_text_chat">دردشة نصية</string>
+    <string name="about_feature_ptt_audio">صوت اضغط للتحدث (Opus)</string>
+    <string name="about_feature_peer_discovery">يعمل عبر Wi-Fi وعبر NetBird</string>
+    <string name="about_feature_text_chat">دردشة نصية مع تأكيد التسليم</string>
     <string name="about_how_it_works_title">كيف يعمل</string>
-    <string name="about_how_it_works_body">تكتشف الأجهزة على نفس شبكة Wi-Fi بعضها، ويتم اختيار أدمن واحد، ثم مشاركة الدور للصوت المباشر.</string>
+    <string name="about_how_it_works_body">أقرِن جهازين مرة واحدة. لكل جهاز هوية تشفيرية خاصة، فيتأكد كل منهما دائمًا أنه يتحدث مع الآخر. يتصلان مباشرة، عبر نفس شبكة Wi-Fi أو عبر NetBird، ويُبث الصوت طالما تضغط على الزر.</string>
     <string name="about_support_title">الدعم</string>
-    <string name="about_support_body">تحتاج مساعدة؟ افتح الإعدادات > التشخيص وصدّر السجلات مع تقرير المشكلة.</string>
+    <string name="about_support_body">تحتاج مساعدة؟ افتح الإعدادات > التشخيص وشارك السجلات مع تقرير المشكلة.</string>
     <string name="about_developer_profile_name">Kheder Hassoun</string>
     <string name="about_developer_profile_role">مطوّر أندرويد</string>
     <string name="about_developer_card_title">المطوّر</string>
-    <string name="about_developer_profile_tap_hint">اضغط  لفتح الملف الشخصي</string>
+    <string name="about_developer_profile_tap_hint">اضغط لفتح الملف الشخصي</string>
     <string name="about_developer_popup_title">الملف الشخصي للمطوّر</string>
     <string name="about_developer_popup_body">تم تصميم وتطوير هذا التطبيق بواسطة Kheder Hassoun تحت رخصة MIT.</string>
     <string name="about_developer_contact_label">للتواصل</string>
@@ -32,32 +149,23 @@
     <string name="about_developer_copy_button">نسخ</string>
     <string name="about_developer_contact_copied">تم نسخ رقم التواصل</string>
     <string name="about_developer_popup_close">إغلاق</string>
-    <string name="status_title">الحالة</string>
-    <string name="status_role_title">الدور</string>
-    <string name="status_ip_title">IP</string>
-    <string name="status_ports_title">المنافذ</string>
-    <string name="status_ready">جاهز</string>
-    <string name="status_settings_reset">تمت إعادة ضبط الإعدادات</string>
-    <string name="status_reset_settings">إعادة ضبط الإعدادات</string>
-    <string name="status_force_close">إغلاق إجباري</string>
-    <string name="status_ticker_scanning_lan">جارٍ فحص الشبكة المحلية</string>
-    <string name="status_ticker_syncing_cluster">جارٍ مزامنة المجموعة</string>
-    <string name="status_ticker_linking_peers">جارٍ ربط الأجهزة</string>
-    <string name="welcome_title">مرحباً بك في Let\'s-Connect</string>
-    <string name="welcome_step_counter">الخطوة %1$d من %2$d</string>
-    <string name="welcome_step_1_title">ثبت التطبيق على كل الأجهزة</string>
-    <string name="welcome_step_1_body">ثبت Let\'s-Connect على كل جهاز تريد أن ينضم للفريق.</string>
-    <string name="welcome_step_2_title">وصلهم على نفس الشبكة</string>
-    <string name="welcome_step_2_body">اجعل كل الأجهزة على نفس الشبكة: Wi-Fi أو شغّل نقطة الاتصال على جهاز ووصل الباقي عليه.</string>
-    <string name="welcome_step_3_title">ابدأ التحدث</string>
-    <string name="welcome_step_3_body">عندما يصبح عدد الأجهزة المتاحة أكبر من 1، اضغط مطولاً على زر التحدث.</string>
-    <string name="welcome_step_3_highlight_phrase">اضغط مطولاً</string>
-    <string name="welcome_previous">السابق</string>
-    <string name="welcome_next">التالي</string>
-    <string name="welcome_done">ابدأ</string>
-    <string name="welcome_skip">تخطي</string>
-    <string name="welcome_never_show_again">لا تظهر هذه الرسالة مرة أخرى</string>
-    <string name="call_volume_warning_title">مستوى صوت المكالمة منخفض</string>
-    <string name="call_volume_warning_body">مستوى صوت المكالمة الحالي هو %1$d%%. ارفعه إلى %2$d%% على الأقل لسماع النغمات والصوت بوضوح.</string>
-    <string name="call_volume_warning_ok">حسنًا</string>
+
+    <!-- Added with the UI redesign -->
+    <string name="status_rtt">زمن الاستجابة %1$d ميلي ثانية</string>
+    <string name="status_rtt_unknown">زمن الاستجابة غير معروف</string>
+    <string name="talk_hint_idle">اضغط مطولًا ثم تحدث</string>
+    <string name="talk_hint_waiting">بانتظار اتصال الجهاز الآخر</string>
+    <string name="talk_hint_offline">اتصل بالشبكة لاستخدام الجهاز اللاسلكي</string>
+    <string name="talk_details">تفاصيل الاتصال</string>
+    <string name="detail_latency">زمن الاستجابة</string>
+    <string name="detail_sent">حزم الصوت المُرسلة</string>
+    <string name="detail_received">حزم الصوت المُستقبلة</string>
+    <string name="detail_dropped">الإطارات المُسقطة</string>
+    <string name="detail_buffer">مخزن التشغيل</string>
+    <string name="pair_mode_connect">اتصال</string>
+    <string name="pair_mode_wait">انتظار</string>
+    <string name="settings_theme">السمة</string>
+    <string name="theme_system">النظام</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
 </resources>

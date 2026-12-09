@@ -12,8 +12,8 @@ android {
         applicationId = "pro.devapp.walkietalkiek"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.5.2"
+        versionCode = 6
+        versionName = "2.0.0-alpha01"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -40,6 +40,18 @@ buildTypes {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests {
+            // Screenshot tests render real Compose UI on the JVM with the app's resources.
+            isIncludeAndroidResources = true
+        }
+    }
+    packaging {
+        resources {
+            // Multi-release jar metadata (BouncyCastle, JSpecify) that Android never reads.
+            excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/versions/**/module-info.class")
+        }
+    }
 }
 
 dependencies {
@@ -59,18 +71,16 @@ dependencies {
     implementation(libs.koin.android)
     implementation(libs.koin.android.compose)
     implementation(libs.timber)
-    implementation(libs.accompanist.permissions)
-    implementation("pl.droidsonroids.gif:android-gif-drawable:1.2.29")
 
     implementation(project(":core"))
     implementation(project(":core-ui"))
-    implementation(project(":feature-ptt"))
-    implementation(project(":feature-chat"))
-    implementation(project(":feature-settings"))
-    implementation(project(":serivce-network"))
-    implementation(project(":service-voice"))
+    implementation(project(":link-android"))
+    implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

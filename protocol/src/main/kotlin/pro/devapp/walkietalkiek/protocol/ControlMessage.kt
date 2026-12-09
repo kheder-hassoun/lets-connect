@@ -1,0 +1,87 @@
+package pro.devapp.walkietalkiek.protocol
+
+object ProtocolInfo {
+    const val VERSION = 1
+    const val MIN_VERSION = 1
+    const val DEFAULT_PORT = 47100
+    const val KEY_SIZE = 32
+    const val NONCE_SIZE = 32
+    const val SIGNATURE_SIZE = 64
+}
+
+enum class GoodbyeReason(val code: Int) {
+    NORMAL(0),
+    VERSION_MISMATCH(1),
+    AUTH_FAILED(2),
+    UNTRUSTED_PEER(3),
+    DUPLICATE_CONNECTION(4),
+    PROTOCOL_ERROR(5),
+    SHUTDOWN(6),
+    UNKNOWN(-1);
+
+    companion object {
+        fun of(code: Int) = entries.firstOrNull { it.code == code } ?: UNKNOWN
+    }
+}
+
+enum class FloorDenyReason(val code: Int) {
+    BUSY(1),
+    COLLISION_LOST(2),
+    NOT_CONNECTED(3),
+    UNKNOWN(-1);
+
+    companion object {
+        fun of(code: Int) = entries.firstOrNull { it.code == code } ?: UNKNOWN
+    }
+}
+
+/** Messages carried on the TCP control channel. See docs/protocol-v1.md §4. */
+sealed class ControlMessage(val type: Int) {
+
+    class Hello(
+        val protocolVersion: Int,
+        val minProtocolVersion: Int,
+        val identityKey: ByteArray,
+        val displayName: String,
+        val nonce: ByteArray,
+        val udpPort: Int,
+        val audioToken: Int,
+        val capabilities: Long = 0L
+    ) : ControlMessage(TYPE_HELLO)
+
+    class Auth(val signature: ByteArray) : ControlMessage(TYPE_AUTH)
+
+    /** Sent after the sender has verified and trusted the peer. Ends the handshake. */
+    data object Ready : ControlMessage(TYPE_READY)
+
+    data class Goodbye(val reason: GoodbyeReason, val detail: String = "") : ControlMessage(TYPE_GOODBYE)
+
+    data class Ping(val id: Int, val sentAtNanos: Long) : ControlMessage(TYPE_PING)
+    data class Pong(val id: Int, val echoedNanos: Long) : ControlMessage(TYPE_PONG)
+
+    data class FloorRequest(val burstId: Int) : ControlMessage(TYPE_FLOOR_REQUEST)
+    data class FloorGrant(val burstId: Int) : ControlMessage(TYPE_FLOOR_GRANT)
+    data class FloorDeny(val burstId: Int, val reason: FloorDenyReason) : ControlMessage(TYPE_FLOOR_DENY)
+    data class FloorRelease(val burstId: Int) : ControlMessage(TYPE_FLOOR_RELEASE)
+
+    data class Text(val messageId: Long, val sentAtEpochMs: Long, val text: String) : ControlMessage(TYPE_TEXT)
+    data class TextAck(val messageId: Long) : ControlMessage(TYPE_TEXT_ACK)
+
+    /** A type this build does not know. Receivers ignore it. */
+    class Unknown(type: Int, val payload: ByteArray) : ControlMessage(type)
+
+    companion object {
+        const val TYPE_HELLO = 0x01
+        const val TYPE_AUTH = 0x02
+        const val TYPE_GOODBYE = 0x03
+        const val TYPE_READY = 0x04
+        const val TYPE_PING = 0x10
+        const val TYPE_PONG = 0x11
+        const val TYPE_FLOOR_REQUEST = 0x20
+        const val TYPE_FLOOR_GRANT = 0x21
+        const val TYPE_FLOOR_DENY = 0x22
+        const val TYPE_FLOOR_RELEASE = 0x23
+        const val TYPE_TEXT = 0x30
+        const val TYPE_TEXT_ACK = 0x31
+    }
+}

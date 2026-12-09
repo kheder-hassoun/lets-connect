@@ -1,439 +1,162 @@
 package pro.devapp.walkietalkiek.ui
 
-import android.text.BidiFormatter
-import android.text.TextDirectionHeuristics
-import android.widget.ImageView
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.window.Dialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import pl.droidsonroids.gif.GifImageView
-import pro.devapp.walkietalkiek.R
 import pro.devapp.walkietalkiek.BuildConfig
-import pro.devapp.walkietalkiek.core.components.LetsConnectLogo
+import pro.devapp.walkietalkiek.R
+import pro.devapp.walkietalkiek.core.components.BrandMark
+import pro.devapp.walkietalkiek.core.theme.Spacing
+import pro.devapp.walkietalkiek.ui.components.AppCard
+import pro.devapp.walkietalkiek.ui.components.LtrText
+import pro.devapp.walkietalkiek.ui.components.RowDivider
+import pro.devapp.walkietalkiek.ui.components.SettingsGroup
+import pro.devapp.walkietalkiek.ui.components.SettingsRow
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AboutContent() {
-    var showDeveloperDialog by remember { mutableStateOf(false) }
-    val clipboardManager = LocalClipboardManager.current
-    val context = LocalContext.current
-    val contactNumberRaw = stringResource(R.string.about_developer_contact_number)
-    val contactNumberDisplay = remember(contactNumberRaw) {
-        BidiFormatter.getInstance().unicodeWrap(
-            contactNumberRaw,
-            TextDirectionHeuristics.LTR
-        )
-    }
-    val cfg = LocalConfiguration.current
-    val minScreen = cfg.screenWidthDp.dp.coerceAtMost(cfg.screenHeightDp.dp)
-    val scale = (minScreen / 400.dp).coerceIn(0.82f, 1.30f)
-    val dims = remember(scale) { AboutDims(scale = scale) }
+    var showDeveloper by rememberSaveable { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier
+        Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(dims.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(dims.sectionSpacing)
-    ) {
-        Card(
-            shape = RoundedCornerShape(dims.heroCorner),
-            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f),
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f)
-                            )
-                        )
-                    )
-                    .padding(dims.heroPadding)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(dims.innerSpacing)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(dims.innerSpacing)
-                    ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                GifImageView(ctx).apply {
-                                    setImageResource(R.drawable.icon_animated)
-                                    scaleType = ImageView.ScaleType.FIT_CENTER
-                                }
-                            },
-                            modifier = Modifier
-                                .size(dims.brandIconSize)
-                                .clip(RoundedCornerShape(dims.brandIconCorner))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                                .padding(dims.brandIconPadding)
-                        )
-                        Column {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.about_version_format,
-                                    BuildConfig.VERSION_NAME,
-                                    BuildConfig.VERSION_CODE
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-                    Text(
-                        text = stringResource(R.string.about_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(dims.chipSpacing),
-                        verticalArrangement = Arrangement.spacedBy(dims.chipSpacing)
-                    ) {
-                        FeatureChip(
-                            text = stringResource(R.string.about_feature_ptt_audio),
-                            color = MaterialTheme.colorScheme.primary,
-                            dims = dims
-                        )
-                        FeatureChip(
-                            text = stringResource(R.string.about_feature_peer_discovery),
-                            color = MaterialTheme.colorScheme.secondary,
-                            dims = dims
-                        )
-                        FeatureChip(
-                            text = stringResource(R.string.about_feature_text_chat),
-                            color = MaterialTheme.colorScheme.tertiary,
-                            dims = dims
-                        )
-                    }
-                }
-            }
-        }
-
-        BrandLogoCard(dims = dims)
-
-        DeveloperProfileCard(
-            onImageClick = { showDeveloperDialog = true },
-            dims = dims
-        )
-
-        SectionCard(
-            title = stringResource(R.string.about_how_it_works_title),
-            dims = dims
-        ) {
-            Text(
-                text = stringResource(R.string.about_how_it_works_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
-            )
-        }
-
-        SectionCard(
-            title = stringResource(R.string.about_support_title),
-            dims = dims
-        ) {
-            Text(
-                text = stringResource(R.string.about_support_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
-            )
-        }
-    }
-
-    if (showDeveloperDialog) {
-        Dialog(onDismissRequest = { showDeveloperDialog = false }) {
-            Card(
-                shape = RoundedCornerShape(dims.dialogCorner),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = dims.dialogElevation)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                    MaterialTheme.colorScheme.surface
-                                )
-                            )
-                        )
-                        .padding(dims.dialogPadding),
-                    verticalArrangement = Arrangement.spacedBy(dims.dialogSpacing)
-                ) {
-                    Text(
-                        text = stringResource(R.string.about_developer_popup_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = stringResource(R.string.about_developer_popup_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(dims.dialogContactCorner))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                            .padding(
-                                horizontal = dims.dialogContactHorizontalPadding,
-                                vertical = dims.dialogContactVerticalPadding
-                            ),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(dims.dialogMiniSpacing)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.about_developer_contact_label),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = contactNumberDisplay,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        TextButton(
-                            onClick = {
-                                clipboardManager.setText(AnnotatedString(contactNumberRaw))
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.about_developer_contact_copied),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        ) {
-                            Text(text = stringResource(R.string.about_developer_copy_button))
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = { showDeveloperDialog = false }) {
-                            Text(text = stringResource(R.string.about_developer_popup_close))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BrandLogoCard(dims: AboutDims) {
-    Card(
-        shape = RoundedCornerShape(dims.logoCardCorner),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(dims.logoCardHeight)
-                .background(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
-                    shape = RoundedCornerShape(dims.logoCardCorner)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            LetsConnectLogo(
-                modifier = Modifier.size(dims.showcaseLogoSize),
-                animateSignals = true
-            )
-        }
-    }
-}
-
-@Composable
-private fun SectionCard(
-    title: String,
-    dims: AboutDims,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(dims.sectionCorner),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
-        )
+            .padding(horizontal = Spacing.screen, vertical = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
     ) {
         Column(
-            modifier = Modifier.padding(dims.sectionPadding),
-            verticalArrangement = Arrangement.spacedBy(dims.innerSpacing),
-            content = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                content()
-            }
-        )
-    }
-}
-
-@Composable
-private fun FeatureChip(
-    text: String,
-    color: Color,
-    dims: AboutDims
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(dims.chipCorner))
-            .background(color.copy(alpha = 0.12f))
-            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(dims.chipCorner))
-            .padding(horizontal = dims.chipHorizontalPadding, vertical = dims.chipVerticalPadding)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-@Composable
-private fun DeveloperProfileCard(
-    onImageClick: () -> Unit,
-    dims: AboutDims
-) {
-    SectionCard(
-        title = stringResource(R.string.about_developer_card_title),
-        dims = dims
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(dims.developerCardCorner))
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.76f))
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                    shape = RoundedCornerShape(dims.developerCardCorner)
-                )
-                .clickable(onClick = onImageClick)
-                .padding(dims.developerCardPadding),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().padding(top = Spacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(dims.dialogMiniSpacing)
-            ) {
-                Text(
-                    text = stringResource(R.string.about_developer_profile_name),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            BrandMark(88.dp)
+            Spacer(Modifier.size(Spacing.lg))
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+            Text(
+                stringResource(R.string.about_version_format, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.size(Spacing.md))
+            Text(
+                stringResource(R.string.about_subtitle),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        SettingsGroup(stringResource(R.string.about_core_features_title)) {
+            SettingsRow(stringResource(R.string.about_feature_ptt_audio), icon = Icons.Outlined.GraphicEq)
+            RowDivider()
+            SettingsRow(stringResource(R.string.about_feature_peer_discovery), icon = Icons.Outlined.Public)
+            RowDivider()
+            SettingsRow(stringResource(R.string.about_feature_text_chat), icon = Icons.Outlined.Chat)
+        }
+
+        InfoCard(stringResource(R.string.about_how_it_works_title), stringResource(R.string.about_how_it_works_body))
+        InfoCard(stringResource(R.string.about_support_title), stringResource(R.string.about_support_body))
+
+        AppCard(onClick = { showDeveloper = true }) {
+            Row(Modifier.fillMaxWidth().padding(Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painterResource(R.drawable.dev_picture),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(56.dp).clip(CircleShape)
                 )
-                Text(
-                    text = stringResource(R.string.about_developer_profile_role),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = stringResource(R.string.about_developer_profile_tap_hint),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Spacer(Modifier.width(Spacing.lg))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.about_developer_card_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(stringResource(R.string.about_developer_profile_name), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.about_developer_profile_role),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
+        }
+        Spacer(Modifier.size(Spacing.sm))
+    }
+
+    if (showDeveloper) DeveloperDialog(onDismiss = { showDeveloper = false })
+}
+
+@Composable
+private fun InfoCard(title: String, body: String) {
+    AppCard {
+        Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-private data class AboutDims(
-    val scale: Float,
-    val screenPadding: Dp = (16 * scale).dp,
-    val sectionSpacing: Dp = (14 * scale).dp,
-    val heroCorner: Dp = (20 * scale).dp,
-    val heroPadding: Dp = (16 * scale).dp,
-    val sectionCorner: Dp = (18 * scale).dp,
-    val sectionPadding: Dp = (14 * scale).dp,
-    val innerSpacing: Dp = (10 * scale).dp,
-    val chipSpacing: Dp = (8 * scale).dp,
-    val chipCorner: Dp = (12 * scale).dp,
-    val chipHorizontalPadding: Dp = (10 * scale).dp,
-    val chipVerticalPadding: Dp = (8 * scale).dp,
-    val brandIconSize: Dp = (64 * scale).dp,
-    val brandIconCorner: Dp = (14 * scale).dp,
-    val brandIconPadding: Dp = (6 * scale).dp,
-    val logoCardCorner: Dp = (24 * scale).dp,
-    val logoCardHeight: Dp = (172 * scale).dp,
-    val showcaseLogoSize: Dp = (132 * scale).dp,
-    val developerCardCorner: Dp = (16 * scale).dp,
-    val developerCardPadding: Dp = (12 * scale).dp,
-    val dialogCorner: Dp = (22 * scale).dp,
-    val dialogElevation: Dp = (16 * scale).dp,
-    val dialogPadding: Dp = (16 * scale).dp,
-    val dialogSpacing: Dp = (12 * scale).dp,
-    val dialogContactCorner: Dp = (12 * scale).dp,
-    val dialogContactHorizontalPadding: Dp = (10 * scale).dp,
-    val dialogContactVerticalPadding: Dp = (8 * scale).dp,
-    val dialogMiniSpacing: Dp = (3 * scale).dp
-)
+@Composable
+private fun DeveloperDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val number = stringResource(R.string.about_developer_contact_number)
+    val copied = stringResource(R.string.about_developer_contact_copied)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.about_developer_popup_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Text(stringResource(R.string.about_developer_popup_body))
+                Text(
+                    stringResource(R.string.about_developer_contact_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LtrText(number, style = MaterialTheme.typography.titleMedium, mono = false)
+                OutlinedButton(onClick = {
+                    clipboard.setText(AnnotatedString(number))
+                    Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
+                }) { Text(stringResource(R.string.about_developer_copy_button)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.about_developer_popup_close)) } }
+    )
+}

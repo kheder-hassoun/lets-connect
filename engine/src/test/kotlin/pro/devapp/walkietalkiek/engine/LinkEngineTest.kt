@@ -1,0 +1,259 @@
+package pro.devapp.walkietalkiek.engine
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import pro.devapp.walkietalkiek.protocol.FloorState
+import pro.devapp.walkietalkiek.protocol.Identity
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.PI
+import kotlin.math.sin
+
+class FakeAudioIo : AudioIo {
+    @Volatile var sink: ((ShortArray) -> Unit)? = null
+    @Volatile var source: (() -> ShortArray?)? = null
+
+    override fun startCapture(sink: (ShortArray) -> Unit) { this.sink = sink }
+    override fun stopCapture() { sink = null }
+    override fun startPlayback(source: () -> ShortArray?) { this.source = source }
+    override fun stopPlayback() { source = null }
+
+    private var phase = 0
+    fun emitTone(frames: Int) = repeat(frames) {
+        val frame = ShortArray(AudioFormat.FRAME_SAMPLES) {
+            (8000 * sin(2 * PI * 440 * (phase++) / AudioFormat.SAMPLE_RATE)).toInt().toShort()
+        }
+        sink?.invoke(frame)
+    }
+
+    /** Pulls up to [max] frames like a playback thread would; returns how many were audible. */
+    fun pullAudible(max: Int): Int {
+        var audible = 0
+        repeat(max) {
+            val frame = source?.invoke() ?: return audible
+            if (frame.maxOf { kotlin.math.abs(it.toInt()) } > 1000) audible++
+        }
+        return audible
+    }
+}
+
+class LinkEngineTest {
+
+    private val fast = EngineTiming(
+        backoffMs = listOf(50L, 100L, 200L),
+        stableSessionMs = 500L
+    )
+    private val engines = mutableListOf<LinkEngine>()
+    private val collectors = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private fun engine(identity: Identity = Identity.generate(), name: String, io: AudioIo = FakeAudioIo(), port: Int = 0) =
+        LinkEngine(identity, name, io, listenPort = port, timing = fast, log = { println("[$name] $it") })
+            .also { engines += it }
+
+    private fun recordEvents(engine: LinkEngine): MutableList<LinkEvent> {
+        val list = CopyOnWriteArrayList<LinkEvent>()
+        collectors.launch { engine.events.collect { list += it } }
+        return list
+    }
+
+    private fun awaitState(engine: LinkEngine, timeoutMs: Long = 5_000, predicate: (LinkState) -> Boolean): LinkState =
+        runBlocking { withTimeout(timeoutMs) { engine.state.first(predicate) } }
+
+    private fun awaitCondition(timeoutMs: Long = 5_000, condition: () -> Boolean) = runBlocking {
+        withTimeout(timeoutMs) { while (!condition()) delay(10) }
+    }
+
+    private fun peerOf(engine: LinkEngine) = PeerConfig(host = "127.0.0.1", port = engine.boundTcpPort)
+
+    private fun connectedPair(): Triple<LinkEngine, LinkEngine, Pair<FakeAudioIo, FakeAudioIo>> {
+        val ioA = FakeAudioIo()
+        val ioB = FakeAudioIo()
+        val a = engine(name = "A", io = ioA)
+        val b = engine(name = "B", io = ioB)
+        b.setAcceptNewPeers(true)
+        b.start()
+        a.start()
+        a.setPeer(peerOf(b))
+        awaitState(a) { it is LinkState.Connected }
+        awaitState(b) { it is LinkState.Connected }
+        return Triple(a, b, ioA to ioB)
+    }
+
+    @After
+    fun tearDown() {
+        engines.forEach { it.stop() }
+        collectors.cancel()
+    }
+
+    @Test
+    fun `pairing connects both sides and pins keys`() {
+        val a = engine(name = "A")
+        val b = engine(name = "B")
+        val eventsA = recordEvents(a)
+        val eventsB = recordEvents(b)
+        b.setAcceptNewPeers(true)
+        b.start()
+        a.start()
+        a.setPeer(peerOf(b))
+
+        val stateA = awaitState(a) { it is LinkState.Connected } as LinkState.Connected
+        val stateB = awaitState(b) { it is LinkState.Connected } as LinkState.Connected
+        assertArrayEquals(b.localPeerKey, stateA.peer.identityKey)
+        assertArrayEquals(a.localPeerKey, stateB.peer.identityKey)
+        assertEquals("B", stateA.peer.displayName)
+        awaitCondition { eventsA.any { it is LinkEvent.PeerTrusted } && eventsB.any { it is LinkEvent.PeerTrusted } }
+        awaitCondition { (a.state.value as? LinkState.Connected)?.rttMs != null }
+    }
+
+    @Test
+    fun `unknown device is rejected when not pairing`() {
+        val a = engine(name = "A")
+        val b = engine(name = "B")
+        val eventsA = recordEvents(a)
+        val eventsB = recordEvents(b)
+        b.start()
+        a.start()
+        a.setPeer(peerOf(b))
+
+        awaitCondition { eventsB.any { it is LinkEvent.PeerRejected } }
+        awaitCondition { eventsA.any { it is LinkEvent.RejectedByPeer } }
+        Thread.sleep(300)
+        assertTrue("A must never think it is connected", eventsA.none { it is LinkEvent.PeerTrusted })
+        assertTrue(a.state.value !is LinkState.Connected)
+        assertTrue(b.state.value is LinkState.Waiting)
+    }
+
+    @Test
+    fun `pinned key mismatch is rejected by the dialer`() {
+        val a = engine(name = "A")
+        val b = engine(name = "B")
+        val eventsA = recordEvents(a)
+        b.setAcceptNewPeers(true)
+        b.start()
+        a.start()
+        a.setPeer(peerOf(b).copy(pinnedKey = Identity.generate().publicKey))
+
+        awaitCondition { eventsA.any { it is LinkEvent.PeerRejected } }
+        awaitState(a) { it is LinkState.Reconnecting }
+    }
+
+    @Test
+    fun `push to talk carries audio and releases cleanly`() {
+        val (a, b, io) = connectedPair()
+        val (ioA, ioB) = io
+
+        a.pressTalk()
+        awaitState(a) { (it as? LinkState.Connected)?.floor is FloorState.Talking }
+        awaitState(b) { (it as? LinkState.Connected)?.floor is FloorState.Listening }
+
+        ioA.emitTone(25)
+        awaitCondition { b.stats().receivedAudioPackets >= 20 }
+        assertTrue("expected audible playback", ioB.pullAudible(25) >= 15)
+
+        // The listener cannot grab the floor meanwhile.
+        b.pressTalk()
+        assertTrue((b.state.value as LinkState.Connected).floor is FloorState.Listening)
+
+        a.releaseTalk()
+        awaitState(a) { (it as? LinkState.Connected)?.floor == FloorState.Idle }
+        awaitState(b) { (it as? LinkState.Connected)?.floor == FloorState.Idle }
+    }
+
+    @Test
+    fun `audio captured before the grant is not lost`() {
+        val (a, b, io) = connectedPair()
+        val (ioA, _) = io
+        a.pressTalk()
+        awaitCondition { ioA.sink != null }
+        // Capture has started; the grant may not have arrived yet.
+        ioA.emitTone(5)
+        awaitState(a) { (it as? LinkState.Connected)?.floor is FloorState.Talking }
+        awaitCondition { b.stats().receivedAudioPackets >= 5 }
+    }
+
+    @Test
+    fun `text messages are delivered and acknowledged`() {
+        val (a, b, _) = connectedPair()
+        val eventsA = recordEvents(a)
+        val eventsB = recordEvents(b)
+        val id = a.sendText("hello from A")!!
+        awaitCondition { eventsB.any { it is LinkEvent.TextReceived && it.text == "hello from A" && it.messageId == id } }
+        awaitCondition { eventsA.any { it is LinkEvent.TextDelivered && it.messageId == id } }
+    }
+
+    @Test
+    fun `dialer reconnects after the peer restarts`() {
+        val identityB = Identity.generate()
+        val a = engine(name = "A")
+        val b = engine(identityB, name = "B")
+        b.setAcceptNewPeers(true)
+        b.start()
+        a.start()
+        val port = b.boundTcpPort
+        a.setPeer(peerOf(b))
+        awaitState(a) { it is LinkState.Connected }
+
+        b.stop()
+        awaitState(a) { it !is LinkState.Connected }
+
+        val b2 = engine(identityB, name = "B2", port = port)
+        b2.setPeer(PeerConfig(host = null, pinnedKey = a.localPeerKey))
+        b2.start()
+        val state = awaitState(a, 10_000) { it is LinkState.Connected } as LinkState.Connected
+        assertArrayEquals(identityB.publicKey, state.peer.identityKey)
+    }
+
+    @Test
+    fun `simultaneous dialing settles on one stable connection`() {
+        val identityA = Identity.generate()
+        val identityB = Identity.generate()
+        val a = engine(identityA, name = "A")
+        val b = engine(identityB, name = "B")
+        val eventsA = recordEvents(a)
+        a.start()
+        b.start()
+        a.setPeer(peerOf(b).copy(pinnedKey = identityB.publicKey))
+        b.setPeer(peerOf(a).copy(pinnedKey = identityA.publicKey))
+
+        awaitState(a) { it is LinkState.Connected }
+        awaitState(b) { it is LinkState.Connected }
+        Thread.sleep(1_500)
+        assertTrue(a.state.value is LinkState.Connected)
+        assertTrue(b.state.value is LinkState.Connected)
+        // At most one replacement during glare resolution, then stable.
+        assertTrue(eventsA.count { it is LinkEvent.Disconnected } <= 1)
+
+        // And the surviving connection really works.
+        val id = a.sendText("still here")!!
+        awaitCondition { eventsA.any { it is LinkEvent.TextDelivered && it.messageId == id } }
+    }
+
+    @Test
+    fun `opus round trip keeps a tone audible`() {
+        val encoder = OpusFrameEncoder()
+        val decoder = OpusFrameDecoder()
+        var phase = 0
+        var audible = 0
+        repeat(20) {
+            val pcm = ShortArray(AudioFormat.FRAME_SAMPLES) {
+                (8000 * sin(2 * PI * 440 * (phase++) / AudioFormat.SAMPLE_RATE)).toInt().toShort()
+            }
+            val packet = encoder.encode(pcm)
+            assertTrue("packet ${packet.size} bytes", packet.size in 1..200)
+            if (decoder.decode(packet).maxOf { kotlin.math.abs(it.toInt()) } > 1000) audible++
+        }
+        assertTrue(audible >= 15)
+        assertEquals(AudioFormat.FRAME_SAMPLES, decoder.conceal().size)
+    }
+}

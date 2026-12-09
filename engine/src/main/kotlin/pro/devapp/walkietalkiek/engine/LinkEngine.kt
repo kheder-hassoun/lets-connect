@@ -1,0 +1,587 @@
+package pro.devapp.walkietalkiek.engine
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import pro.devapp.walkietalkiek.protocol.AudioPacket
+import pro.devapp.walkietalkiek.protocol.ControlMessage
+import pro.devapp.walkietalkiek.protocol.FloorController
+import pro.devapp.walkietalkiek.protocol.FloorEffect
+import pro.devapp.walkietalkiek.protocol.FloorFailure
+import pro.devapp.walkietalkiek.protocol.FloorState
+import pro.devapp.walkietalkiek.protocol.GoodbyeReason
+import pro.devapp.walkietalkiek.protocol.Identity
+import pro.devapp.walkietalkiek.protocol.ProtocolInfo
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicLong
+
+data class EngineTiming(
+    val pingIntervalMs: Long = 2_000L,
+    val idleTimeoutMs: Long = 7_000L,
+    val handshakeTimeoutMs: Int = 5_000,
+    val connectTimeoutMs: Int = 5_000,
+    val tickMs: Long = 100L,
+    val backoffMs: List<Long> = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L),
+    val stableSessionMs: Long = 10_000L,
+    /** An existing connection silent for this long loses to a new duplicate. */
+    val staleConnectionMs: Long = 3_000L
+)
+
+/**
+ * The phase-1 link: one authenticated peer, TCP control + UDP Opus audio.
+ *
+ * All session state lives on a single actor coroutine; sockets run on IO threads and
+ * post [Cmd]s to it. Public methods are thread-safe and non-blocking.
+ */
+class LinkEngine(
+    private val identity: Identity,
+    displayName: String,
+    private val audioIo: AudioIo,
+    private val listenPort: Int = ProtocolInfo.DEFAULT_PORT,
+    private val timing: EngineTiming = EngineTiming(),
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val log: (String) -> Unit = {}
+) {
+    private val _state = MutableStateFlow<LinkState>(LinkState.Stopped)
+    val state: StateFlow<LinkState> = _state.asStateFlow()
+
+    private val _events = MutableSharedFlow<LinkEvent>(extraBufferCapacity = 64)
+    val events: SharedFlow<LinkEvent> = _events.asSharedFlow()
+
+    val localPeerKey: ByteArray get() = identity.publicKey
+    val localFingerprint: String = Identity.fingerprint(identity.publicKey)
+
+    /** Bound TCP port while running (useful when [listenPort] is 0). */
+    @Volatile
+    var boundTcpPort: Int = -1
+        private set
+
+    @Volatile private var displayName: String = displayName
+    @Volatile private var peerConfig: PeerConfig? = null
+    @Volatile private var acceptNewPeers: Boolean = false
+    @Volatile private var maxTalkMs: Long = 60_000L
+
+    private val random = SecureRandom()
+    private val textIds = AtomicLong(System.currentTimeMillis() shl 8)
+
+    private var run: Running? = null
+
+    // ---------------------------------------------------------------- public API
+
+    @Synchronized
+    fun start() {
+        if (run != null) return
+        val server = ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(listenPort))
+        }
+        val udp = try {
+            DatagramSocket(if (listenPort == 0) 0 else listenPort)
+        } catch (e: SocketException) {
+            server.close()
+            throw e
+        }
+        boundTcpPort = server.localPort
+        run = Running(server, udp).also { it.launch() }
+        log("engine started tcp=${server.localPort} udp=${udp.localPort} fp=$localFingerprint")
+    }
+
+    @Synchronized
+    fun stop() {
+        val r = run ?: return
+        run = null
+        r.shutdown()
+        boundTcpPort = -1
+        _state.value = LinkState.Stopped
+        log("engine stopped")
+    }
+
+    /** Sets (or clears) the peer to talk to. Dropping or changing it closes a mismatched session. */
+    fun setPeer(config: PeerConfig?) {
+        peerConfig = config
+        run?.post(Cmd.ConfigChanged)
+    }
+
+    /** Pairing mode: accept and pin an unknown device that connects to us. */
+    fun setAcceptNewPeers(accept: Boolean) {
+        acceptNewPeers = accept
+        run?.post(Cmd.ConfigChanged)
+    }
+
+    fun setDisplayName(name: String) {
+        displayName = name
+    }
+
+    fun setMaxTalkMs(ms: Long) {
+        maxTalkMs = ms
+        run?.post(Cmd.ConfigChanged)
+    }
+
+    fun pressTalk() {
+        run?.post(Cmd.Press) ?: _events.tryEmit(LinkEvent.FloorFailed(FloorFailure.NOT_CONNECTED))
+    }
+
+    fun releaseTalk() {
+        run?.post(Cmd.Release)
+    }
+
+    /** Returns the message id, or null if there is no connected peer. */
+    fun sendText(text: String): Long? {
+        val r = run ?: return null
+        if (_state.value !is LinkState.Connected) return null
+        val id = textIds.incrementAndGet()
+        r.post(Cmd.SendText(id, text))
+        return id
+    }
+
+    /** Call on Android network changes / app foreground: probes the link and retries dialing now. */
+    fun onNetworkChanged() {
+        run?.post(Cmd.NetworkChanged)
+    }
+
+    fun stats(): LinkStats {
+        val r = run ?: return LinkStats()
+        return LinkStats(
+            sentAudioPackets = r.transmitter.sentPackets.get(),
+            receivedAudioPackets = r.receiver.receivedPackets.get(),
+            droppedAudioFrames = r.receiver.jitter.droppedFrames,
+            jitterTargetFrames = r.receiver.jitter.target
+        )
+    }
+
+    // ---------------------------------------------------------------- internals
+
+    private sealed interface Cmd {
+        class Authenticated(val conn: Connection, val accepted: CompletableDeferred<Boolean>) : Cmd
+        class Frame(val conn: Connection, val message: ControlMessage) : Cmd
+        class Closed(val conn: Connection, val cause: Throwable?) : Cmd
+        class DialStatus(val state: LinkState?) : Cmd
+        class SendText(val id: Long, val text: String) : Cmd
+        data object Press : Cmd
+        data object Release : Cmd
+        data object Tick : Cmd
+        data object ConfigChanged : Cmd
+        data object NetworkChanged : Cmd
+    }
+
+    private class Session(
+        val conn: Connection,
+        val peer: PeerInfo,
+        val floor: FloorController,
+        val localAudioToken: Int
+    ) {
+        var rttMs: Long? = null
+        var lastPingSentMs: Long = 0L
+        var pingId: Int = 0
+    }
+
+    private data class DialerInput(val config: PeerConfig?, val sessionActive: Boolean, val generation: Int)
+
+    private inner class Running(
+        private val server: ServerSocket,
+        private val udp: DatagramSocket
+    ) {
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(64))
+        private val commands = Channel<Cmd>(Channel.UNLIMITED)
+        private val kick = Channel<Unit>(Channel.CONFLATED)
+        private val dialerInput = MutableStateFlow(DialerInput(peerConfig, false, 0))
+
+        val transmitter = AudioTransmitter { bytes, address, port ->
+            udp.send(DatagramPacket(bytes, bytes.size, address, port))
+        }
+        val receiver = AudioReceiver(audioIo, clock)
+
+        // Actor-confined state.
+        private var session: Session? = null
+        private var dialStatus: LinkState? = null
+        private val resolvedHosts: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        @Volatile private var activeAudioToken: Int? = null
+
+        fun post(cmd: Cmd) {
+            commands.trySend(cmd)
+        }
+
+        fun launch() {
+            scope.launch { actorLoop() }
+            scope.launch { acceptLoop() }
+            scope.launch { udpLoop() }
+            scope.launch { dialLoop() }
+            scope.launch {
+                while (isActive) {
+                    delay(timing.tickMs)
+                    post(Cmd.Tick)
+                }
+            }
+            post(Cmd.ConfigChanged)
+        }
+
+        fun shutdown() {
+            session?.conn?.close(GoodbyeReason.SHUTDOWN)
+            runCatching { audioIo.stopCapture() }
+            runCatching { receiver.stop() }
+            transmitter.stop()
+            runCatching { server.close() }
+            // Give GOODBYE a moment to flush before the scope (and its writers) go away.
+            scope.launch {
+                delay(300)
+                runCatching { udp.close() }
+                scope.cancel()
+            }
+        }
+
+        // ------------------------------------------------------------ actor
+
+        private suspend fun actorLoop() {
+            for (cmd in commands) {
+                try {
+                    handle(cmd)
+                } catch (e: Exception) {
+                    log("actor error on $cmd: $e")
+                }
+                publish()
+            }
+        }
+
+        private fun handle(cmd: Cmd) {
+            when (cmd) {
+                is Cmd.Authenticated -> onAuthenticated(cmd.conn, cmd.accepted)
+                is Cmd.Frame -> onFrame(cmd.conn, cmd.message)
+                is Cmd.Closed -> onClosed(cmd.conn, cmd.cause)
+                is Cmd.DialStatus -> dialStatus = cmd.state
+                is Cmd.SendText -> session?.conn?.send(
+                    ControlMessage.Text(cmd.id, System.currentTimeMillis(), cmd.text)
+                )
+                Cmd.Press -> {
+                    val s = session
+                    if (s == null) {
+                        _events.tryEmit(LinkEvent.FloorFailed(FloorFailure.NOT_CONNECTED))
+                    } else {
+                        apply(s, s.floor.onPress(clock()))
+                    }
+                }
+                Cmd.Release -> session?.let { apply(it, it.floor.onRelease()) }
+                Cmd.Tick -> onTick()
+                Cmd.ConfigChanged -> onConfigChanged()
+                Cmd.NetworkChanged -> {
+                    session?.let { sendPing(it) }
+                    kick.trySend(Unit)
+                }
+            }
+        }
+
+        private fun onConfigChanged() {
+            val config = peerConfig
+            val s = session
+            if (s != null) {
+                val pinned = config?.pinnedKey
+                val mismatch = config == null || (pinned != null && !pinned.contentEquals(s.peer.identityKey))
+                if (mismatch) {
+                    log("peer config changed; closing session with ${s.peer}")
+                    s.conn.close(GoodbyeReason.NORMAL, "peer removed")
+                }
+                s.floor.maxTalkMs = maxTalkMs
+            }
+            resolvedHosts.clear()
+            dialStatus = null
+            updateDialer()
+            kick.trySend(Unit)
+        }
+
+        private fun onAuthenticated(conn: Connection, accepted: CompletableDeferred<Boolean>) {
+            val key = conn.handshake.peerKey
+            val peer = PeerInfo(key, conn.handshake.peerName, conn.remoteHost)
+            val config = peerConfig
+            val pinned = config?.pinnedKey
+
+            // Re-checked here: the config may have changed while the handshake ran.
+            if (!isTrusted(key, conn.remoteHost, conn.dialedByLocal)) {
+                log("rejecting untrusted peer $peer")
+                conn.close(GoodbyeReason.UNTRUSTED_PEER)
+                _events.tryEmit(LinkEvent.PeerRejected(conn.remoteHost, "untrusted identity ${peer.fingerprint}"))
+                accepted.complete(false)
+                return
+            }
+
+            val existing = session
+            if (existing != null) {
+                if (!existing.peer.identityKey.contentEquals(key)) {
+                    conn.close(GoodbyeReason.DUPLICATE_CONNECTION, "busy with another peer")
+                    accepted.complete(false)
+                    return
+                }
+                val localIsLower = Identity.compareKeys(identity.publicKey, key) < 0
+                val existingStale = clock() - existing.conn.lastReceivedMs > timing.staleConnectionMs
+                val keepNew = existingStale || conn.dialedByLocal == localIsLower
+                log("duplicate connection with $peer: keepNew=$keepNew stale=$existingStale")
+                if (!keepNew) {
+                    conn.close(GoodbyeReason.DUPLICATE_CONNECTION)
+                    accepted.complete(false)
+                    return
+                }
+                // Tear the old one down synchronously so its Closed event is ignored.
+                closeSession(existing, "replaced by a newer connection")
+                existing.conn.close(GoodbyeReason.DUPLICATE_CONNECTION)
+            }
+
+            if (pinned == null) {
+                val host = config?.host ?: conn.remoteHost
+                peerConfig = PeerConfig(host = host, port = config?.port ?: ProtocolInfo.DEFAULT_PORT, pinnedKey = key)
+                _events.tryEmit(LinkEvent.PeerTrusted(peer))
+            }
+
+            val floor = FloorController(
+                localKey = identity.publicKey,
+                peerKey = key,
+                maxTalkMs = maxTalkMs,
+                nextBurstId = { random.nextInt().let { if (it == 0) 1 else it } }
+            )
+            val s = Session(conn, peer, floor, conn.localAudioToken)
+            session = s
+            activeAudioToken = s.localAudioToken
+            dialStatus = null
+            accepted.complete(true)
+            conn.start(clock) { c, message -> post(Cmd.Frame(c, message)) }
+            scope.launch { post(Cmd.Closed(conn, conn.closed.await())) }
+            sendPing(s)
+            updateDialer()
+            log("connected to $peer (dialed=${conn.dialedByLocal}, v${conn.handshake.version})")
+        }
+
+        /** Trust policy (docs/protocol-v1.md §3). Reads only thread-safe state. */
+        fun isTrusted(key: ByteArray, remoteHost: String, dialedByLocal: Boolean): Boolean {
+            val config = peerConfig
+            val pinned = config?.pinnedKey
+            return when {
+                pinned != null -> pinned.contentEquals(key)
+                dialedByLocal -> true // TOFU on the address the user gave us
+                config?.host != null && (config.host == remoteHost || remoteHost in resolvedHosts) -> true
+                else -> acceptNewPeers
+            }
+        }
+
+        private fun onFrame(conn: Connection, message: ControlMessage) {
+            val s = session ?: return
+            if (s.conn !== conn) return
+            when (message) {
+                is ControlMessage.Ping -> conn.send(ControlMessage.Pong(message.id, message.sentAtNanos))
+                is ControlMessage.Pong -> s.rttMs = (clock() - message.echoedNanos / 1_000_000L).coerceAtLeast(0)
+                is ControlMessage.Text -> {
+                    conn.send(ControlMessage.TextAck(message.messageId))
+                    _events.tryEmit(LinkEvent.TextReceived(message.messageId, message.sentAtEpochMs, message.text, s.peer))
+                }
+                is ControlMessage.TextAck -> _events.tryEmit(LinkEvent.TextDelivered(message.messageId))
+                is ControlMessage.Goodbye -> log("peer goodbye: ${message.reason} ${message.detail}")
+                is ControlMessage.FloorRequest,
+                is ControlMessage.FloorGrant,
+                is ControlMessage.FloorDeny,
+                is ControlMessage.FloorRelease -> apply(s, s.floor.onMessage(message, clock()))
+                else -> Unit // HELLO/AUTH after handshake, or unknown types: ignore
+            }
+        }
+
+        private fun onClosed(conn: Connection, cause: Throwable?) {
+            val s = session ?: return
+            if (s.conn !== conn) return
+            closeSession(s, cause?.message ?: "connection closed")
+        }
+
+        private fun closeSession(s: Session, reason: String) {
+            if (session !== s) return
+            apply(s, s.floor.onDisconnected())
+            runCatching { audioIo.stopCapture() }
+            transmitter.stop()
+            receiver.stop()
+            session = null
+            activeAudioToken = null
+            _events.tryEmit(LinkEvent.Disconnected(reason))
+            log("disconnected from ${s.peer}: $reason")
+            updateDialer()
+        }
+
+        private fun onTick() {
+            val s = session ?: return
+            val now = clock()
+            val floorState = s.floor.state
+            if (floorState is FloorState.Listening) {
+                s.floor.onRemoteAudio(floorState.burstId, receiver.lastAudioMs)
+            }
+            apply(s, s.floor.onTick(now))
+            if (now - s.lastPingSentMs >= timing.pingIntervalMs) sendPing(s)
+            if (now - s.conn.lastReceivedMs > timing.idleTimeoutMs) {
+                closeSession(s, "peer timed out")
+                s.conn.close(GoodbyeReason.NORMAL, "idle timeout")
+            }
+        }
+
+        private fun sendPing(s: Session) {
+            s.lastPingSentMs = clock()
+            s.conn.send(ControlMessage.Ping(++s.pingId, s.lastPingSentMs * 1_000_000L))
+        }
+
+        private fun apply(s: Session, effects: List<FloorEffect>) {
+            for (effect in effects) {
+                when (effect) {
+                    is FloorEffect.Send -> s.conn.send(effect.message)
+                    is FloorEffect.BeginCapture -> {
+                        transmitter.begin(
+                            effect.burstId,
+                            AudioTarget(s.conn.remoteAddress, s.conn.handshake.peerUdpPort, s.conn.handshake.peerAudioToken)
+                        )
+                        runCatching { audioIo.startCapture(transmitter::onPcm) }
+                            .onFailure { log("startCapture failed: $it") }
+                    }
+                    is FloorEffect.GoLive -> transmitter.goLive(effect.burstId)
+                    is FloorEffect.EndCapture -> {
+                        runCatching { audioIo.stopCapture() }
+                        transmitter.end(effect.burstId, effect.wasLive)
+                    }
+                    is FloorEffect.BeginPlayback -> receiver.begin(effect.burstId)
+                    FloorEffect.EndPlayback -> receiver.finish()
+                    is FloorEffect.Failed -> _events.tryEmit(LinkEvent.FloorFailed(effect.reason))
+                }
+            }
+        }
+
+        private fun publish() {
+            val s = session
+            val config = peerConfig
+            _state.value = when {
+                s != null -> LinkState.Connected(s.peer, s.rttMs, s.floor.state)
+                config?.host != null -> dialStatus ?: LinkState.Connecting(config.host, 0)
+                else -> LinkState.Waiting(acceptNewPeers)
+            }
+        }
+
+        private fun updateDialer() {
+            val current = dialerInput.value
+            dialerInput.value = DialerInput(peerConfig, session != null, current.generation + 1)
+        }
+
+        // ------------------------------------------------------------ IO loops
+
+        private fun acceptLoop() {
+            while (scope.isActive) {
+                val socket = try {
+                    server.accept()
+                } catch (e: IOException) {
+                    if (server.isClosed) return
+                    log("accept failed: $e")
+                    continue
+                }
+                scope.launch { authenticate(socket, dialedByLocal = false) }
+            }
+        }
+
+        /** Handshakes on [socket] and hands it to the actor. Returns the connection if accepted. */
+        private suspend fun authenticate(socket: Socket, dialedByLocal: Boolean): Connection? {
+            val token = random.nextInt()
+            val remoteHost = socket.inetAddress?.hostAddress ?: "?"
+            return try {
+                val handshake = performHandshake(
+                    socket, identity, displayName, udp.localPort, token, timing.handshakeTimeoutMs, random
+                ) { key -> isTrusted(key, remoteHost, dialedByLocal) }
+                val conn = Connection(socket, handshake, dialedByLocal, clock(), scope, token)
+                val accepted = CompletableDeferred<Boolean>()
+                post(Cmd.Authenticated(conn, accepted))
+                if (accepted.await()) conn else null
+            } catch (e: Exception) {
+                runCatching { socket.close() }
+                if (e is HandshakeException && e.reason == GoodbyeReason.UNTRUSTED_PEER) {
+                    val event = if (e.remote) {
+                        LinkEvent.RejectedByPeer(remoteHost, e.message ?: "untrusted")
+                    } else {
+                        LinkEvent.PeerRejected(remoteHost, e.message ?: "untrusted")
+                    }
+                    _events.tryEmit(event)
+                }
+                if (dialedByLocal) throw e
+                log("inbound handshake failed: $e")
+                null
+            }
+        }
+
+        private fun udpLoop() {
+            val buffer = ByteArray(AudioPacket.MAX_DATAGRAM + 64)
+            val datagram = DatagramPacket(buffer, buffer.size)
+            while (scope.isActive) {
+                try {
+                    datagram.setLength(buffer.size)
+                    udp.receive(datagram)
+                } catch (e: IOException) {
+                    if (udp.isClosed) return
+                    continue
+                }
+                val packet = AudioPacket.decode(buffer, datagram.length) ?: continue
+                val token = activeAudioToken ?: continue
+                if (packet.audioToken != token) continue
+                receiver.onPacket(packet)
+            }
+        }
+
+        private suspend fun dialLoop() {
+            var attempt = 0
+            var lastError: String? = null
+            while (scope.isActive) {
+                val input = dialerInput.first { it.config?.host != null && !it.sessionActive }
+                val config = input.config ?: continue
+                val host = config.host ?: continue
+                val target = "$host:${config.port}"
+                attempt++
+                post(Cmd.DialStatus(LinkState.Connecting(target, attempt)))
+
+                var sessionLastedMs = 0L
+                val socket = Socket()
+                try {
+                    socket.connect(InetSocketAddress(host, config.port), timing.connectTimeoutMs)
+                    socket.inetAddress?.hostAddress?.let { resolvedHosts += it }
+                    val conn = authenticate(socket, dialedByLocal = true)
+                    if (conn != null) {
+                        conn.closed.await()
+                        sessionLastedMs = clock() - conn.openedAtMs
+                    } else {
+                        lastError = "connection not accepted"
+                    }
+                } catch (e: Exception) {
+                    runCatching { socket.close() }
+                    lastError = e.message ?: e.javaClass.simpleName
+                    log("dial $target failed: $lastError")
+                }
+
+                if (sessionLastedMs >= timing.stableSessionMs) {
+                    attempt = 0
+                    continue
+                }
+                // Back off, unless someone kicks us (network change, config change).
+                val base = timing.backoffMs[(attempt - 1).coerceIn(0, timing.backoffMs.lastIndex)]
+                val waitMs = (base * (0.8 + random.nextDouble() * 0.4)).toLong()
+                if (!dialerInput.value.sessionActive) {
+                    post(Cmd.DialStatus(LinkState.Reconnecting(target, attempt, waitMs, lastError)))
+                }
+                withTimeoutOrNull(waitMs) { kick.receive() }
+            }
+        }
+    }
+}
