@@ -94,7 +94,7 @@ connects. The handshake is symmetric: both sides do exactly the same steps.
 
 - **Keepalive:** each side sends `PING` every 2 s, and the reply `PONG` gives the round-trip
   time shown on the Talk screen ("Connected · 42 ms").
-- **Dead link detection:** if nothing at all arrives for 7 s, the connection is closed.
+- **Dead link detection:** if nothing at all arrives for 15 s, the connection is closed.
 - **Reconnect:** the dialer retries after 0.5, 1, 2, 4, 8, then every 15 s (with a little
   randomness so two phones don't retry in lockstep). Both phones know each other's address
   after pairing, so whichever comes back first reconnects.
@@ -112,7 +112,7 @@ Only one person can talk at a time. That's the "floor". Each phone is in one of 
 ```
             press                      GRANT
   IDLE ───────────────► REQUESTING ──────────────► TALKING
-   ▲  ▲                     │ DENY / 2 s timeout      │ release / max talk time
+   ▲  ▲                     │ DENY / 6 s timeout      │ release / max talk time
    │  └─────────────────────┘                         │
    │                                                  │
    └────────────── RELEASE / 8 s without audio ◄── LISTENING ◄── peer's REQUEST
@@ -134,7 +134,7 @@ Special cases:
 - **Both press at the same instant:** both requests cross on the wire. The phone with the
   lower key wins and the other phone becomes the listener. Both phones apply the same rule, so
   they always agree. The loser sees "You both pressed at once".
-- **No answer within 2 s:** the request is dropped ("The other device didn't answer").
+- **No answer within 6 s:** the request is dropped ("The other device didn't answer").
 - **Max talk time** (Settings, 5–120 s) stops the transmission automatically.
 - **Connection lost mid-talk:** both sides reset to idle.
 
@@ -192,10 +192,10 @@ in memory only, so it's cleared when the app process ends.
 | What | Value |
 |------|-------|
 | Port (TCP and UDP) | 47100 |
-| Handshake timeout | 5 s |
-| Keepalive / dead link | ping every 2 s / closed after 7 s of silence |
+| Handshake timeout | 10 s |
+| Keepalive / dead link | ping every 2 s / closed after 15 s of silence |
 | Reconnect backoff | 0.5 → 1 → 2 → 4 → 8 → 15 s (±20 %) |
-| Floor request timeout | 2 s |
+| Floor request timeout | 6 s |
 | Audio | Opus, 16 kHz mono, 20 ms frames, ~20 kbps |
 | Jitter buffer | starts at 60 ms, adapts between 40 and 200 ms, hard cap 300 ms |
 | Pre-grant audio buffer | up to 1 s |

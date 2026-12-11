@@ -81,6 +81,7 @@ sealed interface LinkState {
 sealed interface LinkEvent {
     data class TextReceived(val messageId: Long, val sentAtEpochMs: Long, val text: String, val from: PeerInfo) : LinkEvent
     data class TextDelivered(val messageId: Long) : LinkEvent
+    data class TextRead(val messageId: Long) : LinkEvent
     data class FloorFailed(val reason: FloorFailure) : LinkEvent
     /** A peer key was pinned (trust on first use). The app should persist it. */
     data class PeerTrusted(val peer: PeerInfo) : LinkEvent

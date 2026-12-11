@@ -26,9 +26,12 @@ import pro.devapp.walkietalkiek.engine.PeerInfo
 import pro.devapp.walkietalkiek.link.ChatMessage
 import pro.devapp.walkietalkiek.link.LocalAddress
 import pro.devapp.walkietalkiek.link.SavedPeer
+import pro.devapp.walkietalkiek.link.Transmission
 import pro.devapp.walkietalkiek.protocol.FloorState
 import pro.devapp.walkietalkiek.ui.chat.ChatContent
 import pro.devapp.walkietalkiek.ui.pair.PairContent
+import pro.devapp.walkietalkiek.netbird.NetBirdState
+import pro.devapp.walkietalkiek.ui.settings.NetBirdUi
 import pro.devapp.walkietalkiek.ui.settings.SettingsActions
 import pro.devapp.walkietalkiek.ui.settings.SettingsContent
 import pro.devapp.walkietalkiek.ui.talk.TalkContent
@@ -81,11 +84,13 @@ class ScreenshotTest(private val dark: Boolean, private val arabic: Boolean) {
         File(dir, name).outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private val latency: List<Long?> = listOf(40L, 44, 38, 52, 47, 60, 55, 49, 43, 41, 46, 70, 58, 52, 45, 42, 40, 44, 48, 51, 47, 43, 41, 45)
+
     private fun talk(state: LinkState, online: Boolean = true) = @Composable {
         TalkContent(
-            state = state, peer = peer, online = online, speaker = true,
-            settings = settings, stats = stats,
-            onGoOnline = {}, onPress = {}, onRelease = {}, onSpeaker = {},
+            state = state, peerName = peerName, online = online, speaker = true,
+            maxTalkSeconds = settings.talkDurationSeconds, latency = latency,
+            onOnlineChange = {}, onPress = {}, onRelease = {}, onSpeaker = {},
             nowProvider = { 10_000L }
         )
     }
@@ -100,7 +105,7 @@ class ScreenshotTest(private val dark: Boolean, private val arabic: Boolean) {
             state = LinkState.Waiting(false), online = true, peer = null, pairingMode = false,
             deviceName = "Samsung SM-A546B", fingerprint = "3f2a 91c0 77de 0b1e 55aa",
             addresses = listOf(LocalAddress("100.64.3.21", "wt0", true), LocalAddress("192.168.1.42", "wlan0", false)),
-            onConnect = { _, _ -> }, onCancel = {}, onPairingMode = {}, initialHost = "100.64.12.7"
+            onOnlineChange = {}, onConnect = { _, _ -> }, onCancel = {}, onPairingMode = {}, initialHost = "100.64.12.7"
         )
     }
 
@@ -109,7 +114,7 @@ class ScreenshotTest(private val dark: Boolean, private val arabic: Boolean) {
             state = LinkState.Waiting(true), online = true, peer = null, pairingMode = true,
             deviceName = "Samsung SM-A546B", fingerprint = "3f2a 91c0 77de 0b1e 55aa",
             addresses = listOf(LocalAddress("100.64.3.21", "wt0", true)),
-            onConnect = { _, _ -> }, onCancel = {}, onPairingMode = {}
+            onOnlineChange = {}, onConnect = { _, _ -> }, onCancel = {}, onPairingMode = {}
         )
     }
 
@@ -128,8 +133,8 @@ class ScreenshotTest(private val dark: Boolean, private val arabic: Boolean) {
 
     @Test fun settings() = shoot("settings") {
         SettingsContent(
-            settings = settings, deviceName = "Samsung SM-A546B", fingerprint = "3f2a 91c0 77de 0b1e 55aa",
-            peer = peer, online = true,
+            settings = settings, deviceName = "Samsung SM-A546B",
+            peer = peer, netBird = NetBirdUi(true, NetBirdState.Online("100.104.194.36"), true),
             actions = object : SettingsActions {
                 override fun setDeviceName(name: String) {}
                 override fun forgetPeer() {}
@@ -138,7 +143,6 @@ class ScreenshotTest(private val dark: Boolean, private val arabic: Boolean) {
                 override fun setThemeMode(mode: ThemeMode) {}
                 override fun setThemeColor(color: ThemeColor) {}
                 override fun setLanguage(language: AppLanguage) {}
-                override fun setOnline(online: Boolean) {}
                 override fun shareLogs() {}
                 override fun clearLogs() {}
                 override fun openAbout() {}

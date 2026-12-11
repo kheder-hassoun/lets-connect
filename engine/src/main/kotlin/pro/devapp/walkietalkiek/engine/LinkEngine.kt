@@ -28,20 +28,14 @@ import pro.devapp.walkietalkiek.protocol.GoodbyeReason
 import pro.devapp.walkietalkiek.protocol.Identity
 import pro.devapp.walkietalkiek.protocol.ProtocolInfo
 import java.io.IOException
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.SocketException
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicLong
 
 data class EngineTiming(
     val pingIntervalMs: Long = 2_000L,
-    val idleTimeoutMs: Long = 7_000L,
-    val handshakeTimeoutMs: Int = 5_000,
-    val connectTimeoutMs: Int = 5_000,
+    val idleTimeoutMs: Long = 15_000L,
+    val handshakeTimeoutMs: Int = 10_000,
+    val connectTimeoutMs: Int = 10_000,
     val tickMs: Long = 100L,
     val backoffMs: List<Long> = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L),
     val stableSessionMs: Long = 10_000L,
@@ -91,20 +85,17 @@ class LinkEngine(
     // ---------------------------------------------------------------- public API
 
     @Synchronized
-    fun start() {
+    fun start(transport: Transport = SocketTransport()) {
         if (run != null) return
-        val server = ServerSocket().apply {
-            reuseAddress = true
-            bind(InetSocketAddress(listenPort))
-        }
+        val server = transport.listenTcp(listenPort)
         val udp = try {
-            DatagramSocket(if (listenPort == 0) 0 else listenPort)
-        } catch (e: SocketException) {
+            transport.openUdp(listenPort)
+        } catch (e: IOException) {
             server.close()
             throw e
         }
         boundTcpPort = server.localPort
-        run = Running(server, udp).also { it.launch() }
+        run = Running(transport, server, udp).also { it.launch() }
         log("engine started tcp=${server.localPort} udp=${udp.localPort} fp=$localFingerprint")
     }
 
@@ -156,6 +147,11 @@ class LinkEngine(
         return id
     }
 
+    /** Tells the peer that message [id] (sent by them) has been seen. No-op when not connected. */
+    fun sendRead(id: Long) {
+        run?.post(Cmd.SendRead(id))
+    }
+
     /** Call on Android network changes / app foreground: probes the link and retries dialing now. */
     fun onNetworkChanged() {
         run?.post(Cmd.NetworkChanged)
@@ -179,6 +175,7 @@ class LinkEngine(
         class Closed(val conn: Connection, val cause: Throwable?) : Cmd
         class DialStatus(val state: LinkState?) : Cmd
         class SendText(val id: Long, val text: String) : Cmd
+        class SendRead(val id: Long) : Cmd
         data object Press : Cmd
         data object Release : Cmd
         data object Tick : Cmd
@@ -200,8 +197,9 @@ class LinkEngine(
     private data class DialerInput(val config: PeerConfig?, val sessionActive: Boolean, val generation: Int)
 
     private inner class Running(
-        private val server: ServerSocket,
-        private val udp: DatagramSocket
+        private val transport: Transport,
+        private val server: TcpServer,
+        private val udp: UdpEndpoint
     ) {
         @OptIn(ExperimentalCoroutinesApi::class)
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(64))
@@ -209,8 +207,8 @@ class LinkEngine(
         private val kick = Channel<Unit>(Channel.CONFLATED)
         private val dialerInput = MutableStateFlow(DialerInput(peerConfig, false, 0))
 
-        val transmitter = AudioTransmitter { bytes, address, port ->
-            udp.send(DatagramPacket(bytes, bytes.size, address, port))
+        val transmitter = AudioTransmitter { bytes, host, port ->
+            udp.send(bytes, host, port)
         }
         val receiver = AudioReceiver(audioIo, clock)
 
@@ -238,16 +236,21 @@ class LinkEngine(
             post(Cmd.ConfigChanged)
         }
 
+        /** Set first thing in [shutdown]: from then on this run may no longer publish state. */
+        @Volatile private var stopped = false
+
         fun shutdown() {
+            stopped = true
             session?.conn?.close(GoodbyeReason.SHUTDOWN)
             runCatching { audioIo.stopCapture() }
             runCatching { receiver.stop() }
             transmitter.stop()
+            // Release both ports now, so switching off and straight back on can rebind them.
             runCatching { server.close() }
-            // Give GOODBYE a moment to flush before the scope (and its writers) go away.
+            runCatching { udp.close() }
+            // Only the already-queued GOODBYE needs a moment to flush before the scope goes away.
             scope.launch {
                 delay(300)
-                runCatching { udp.close() }
                 scope.cancel()
             }
         }
@@ -274,6 +277,7 @@ class LinkEngine(
                 is Cmd.SendText -> session?.conn?.send(
                     ControlMessage.Text(cmd.id, System.currentTimeMillis(), cmd.text)
                 )
+                is Cmd.SendRead -> session?.conn?.send(ControlMessage.TextRead(cmd.id))
                 Cmd.Press -> {
                     val s = session
                     if (s == null) {
@@ -393,6 +397,7 @@ class LinkEngine(
                     _events.tryEmit(LinkEvent.TextReceived(message.messageId, message.sentAtEpochMs, message.text, s.peer))
                 }
                 is ControlMessage.TextAck -> _events.tryEmit(LinkEvent.TextDelivered(message.messageId))
+                is ControlMessage.TextRead -> _events.tryEmit(LinkEvent.TextRead(message.messageId))
                 is ControlMessage.Goodbye -> log("peer goodbye: ${message.reason} ${message.detail}")
                 is ControlMessage.FloorRequest,
                 is ControlMessage.FloorGrant,
@@ -448,7 +453,7 @@ class LinkEngine(
                     is FloorEffect.BeginCapture -> {
                         transmitter.begin(
                             effect.burstId,
-                            AudioTarget(s.conn.remoteAddress, s.conn.handshake.peerUdpPort, s.conn.handshake.peerAudioToken)
+                            AudioTarget(s.conn.remoteHost, s.conn.handshake.peerUdpPort, s.conn.handshake.peerAudioToken)
                         )
                         runCatching { audioIo.startCapture(transmitter::onPcm) }
                             .onFailure { log("startCapture failed: $it") }
@@ -466,6 +471,9 @@ class LinkEngine(
         }
 
         private fun publish() {
+            // The scope lives on for ~300 ms after shutdown so GOODBYE can flush; without this
+            // guard a late tick overwrote Stopped with Reconnecting, and it stayed that way.
+            if (stopped) return
             val s = session
             val config = peerConfig
             _state.value = when {
@@ -496,9 +504,9 @@ class LinkEngine(
         }
 
         /** Handshakes on [socket] and hands it to the actor. Returns the connection if accepted. */
-        private suspend fun authenticate(socket: Socket, dialedByLocal: Boolean): Connection? {
+        private suspend fun authenticate(socket: TcpStream, dialedByLocal: Boolean): Connection? {
             val token = random.nextInt()
-            val remoteHost = socket.inetAddress?.hostAddress ?: "?"
+            val remoteHost = socket.remoteHost
             return try {
                 val handshake = performHandshake(
                     socket, identity, displayName, udp.localPort, token, timing.handshakeTimeoutMs, random
@@ -525,16 +533,14 @@ class LinkEngine(
 
         private fun udpLoop() {
             val buffer = ByteArray(AudioPacket.MAX_DATAGRAM + 64)
-            val datagram = DatagramPacket(buffer, buffer.size)
             while (scope.isActive) {
-                try {
-                    datagram.setLength(buffer.size)
-                    udp.receive(datagram)
+                val message = try {
+                    udp.receive(buffer)
                 } catch (e: IOException) {
                     if (udp.isClosed) return
                     continue
                 }
-                val packet = AudioPacket.decode(buffer, datagram.length) ?: continue
+                val packet = AudioPacket.decode(buffer, message.length) ?: continue
                 val token = activeAudioToken ?: continue
                 if (packet.audioToken != token) continue
                 receiver.onPacket(packet)
@@ -553,10 +559,10 @@ class LinkEngine(
                 post(Cmd.DialStatus(LinkState.Connecting(target, attempt)))
 
                 var sessionLastedMs = 0L
-                val socket = Socket()
+                var socket: TcpStream? = null
                 try {
-                    socket.connect(InetSocketAddress(host, config.port), timing.connectTimeoutMs)
-                    socket.inetAddress?.hostAddress?.let { resolvedHosts += it }
+                    socket = transport.connectTcp(host, config.port, timing.connectTimeoutMs)
+                    resolvedHosts += socket.remoteHost
                     val conn = authenticate(socket, dialedByLocal = true)
                     if (conn != null) {
                         conn.closed.await()
@@ -565,7 +571,7 @@ class LinkEngine(
                         lastError = "connection not accepted"
                     }
                 } catch (e: Exception) {
-                    runCatching { socket.close() }
+                    runCatching { socket?.close() }
                     lastError = e.message ?: e.javaClass.simpleName
                     log("dial $target failed: $lastError")
                 }

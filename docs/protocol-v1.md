@@ -104,7 +104,7 @@ to reject it.
 - The signed transcript binds both fresh nonces and both keys, so an AUTH cannot be replayed.
 - After verifying the peer's AUTH, the side checks trust (§3). On failure → `GOODBYE(UNTRUSTED_PEER)` and close;
   otherwise it sends READY.
-- The whole handshake must complete within **5 s**, else the connection is closed.
+- The whole handshake must complete within **10 s**, else the connection is closed.
 - `audioToken` is a random u32 chosen by each side. UDP audio sent **to** a side must carry **that side's**
   token. Datagrams with an unknown token are dropped.
 
@@ -118,7 +118,7 @@ so they agree without further messages.
 ## 6. Liveness
 
 - Each side sends PING every **2 s**. The peer answers with PONG echoing the timestamp, which gives RTT.
-- If **no frame of any type** arrives for **7 s**, the connection is considered dead and closed.
+- If **no frame of any type** arrives for **15 s**, the connection is considered dead and closed.
 - Monotonic clocks only. Wall-clock time is never compared across devices.
 
 ## 7. Reconnection
@@ -140,7 +140,7 @@ State per side: `IDLE`, `REQUESTING(burst)`, `TALKING(burst)`, `LISTENING(burst)
 | PTT pressed | LISTENING | refuse locally (busy) |
 | FLOOR_GRANT(b) | REQUESTING(b) | flush buffered audio, stream live → TALKING |
 | FLOOR_DENY(b) | REQUESTING(b) | discard buffer → IDLE (or LISTENING if collision lost) |
-| request timeout 2 s | REQUESTING | discard → IDLE |
+| request timeout 6 s | REQUESTING | discard → IDLE |
 | PTT released | REQUESTING/TALKING | send FLOOR_RELEASE → IDLE |
 | FLOOR_REQUEST(b) | IDLE / LISTENING | send FLOOR_GRANT(b) → LISTENING(b) |
 | FLOOR_REQUEST(b) | TALKING | send FLOOR_DENY(b, BUSY) |

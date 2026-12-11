@@ -10,8 +10,10 @@ android {
 
     defaultConfig {
         applicationId = "pro.devapp.walkietalkiek"
-        minSdk = 24
+        minSdk = 26 // NetBird's embedded client is built for API 26+
         targetSdk = 35
+        // The embedded NetBird library is built for arm64 only (see netbird-bridge/build.sh).
+        ndk { abiFilters += "arm64-v8a" }
         versionCode = 6
         versionName = "2.0.0-alpha01"
 
@@ -55,6 +57,8 @@ buildTypes {
 }
 
 dependencies {
+    // Built by netbird-bridge/build.sh. Spike: see docs/NETBIRD_EMBED_SPIKE.md
+    implementation(files("libs/nbbridge.aar"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

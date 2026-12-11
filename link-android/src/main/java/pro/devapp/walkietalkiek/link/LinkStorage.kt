@@ -105,6 +105,19 @@ class LinkPreferences(context: Context) {
     )
     val deviceName: StateFlow<String> = _deviceName.asStateFlow()
 
+    /**
+     * The user's master switch: should the app be connecting at all? Persisted, so "off"
+     * stays off after the app or phone restarts. Not the same as [LinkRepository.online],
+     * which is whether the engine is actually running right now.
+     */
+    private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, true))
+    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    fun setEnabled(value: Boolean) {
+        _enabled.value = value
+        prefs.edit().putBoolean(KEY_ENABLED, value).apply()
+    }
+
     private val _speakerEnabled = MutableStateFlow(prefs.getBoolean(KEY_SPEAKER, true))
     val speakerEnabled: StateFlow<Boolean> = _speakerEnabled.asStateFlow()
 
@@ -154,6 +167,7 @@ class LinkPreferences(context: Context) {
         const val KEY_PEER_NAME = "peer_name"
         const val KEY_DEVICE_NAME = "device_name"
         const val KEY_SPEAKER = "speaker"
+        const val KEY_ENABLED = "enabled"
         const val MAX_NAME = 40
     }
 }

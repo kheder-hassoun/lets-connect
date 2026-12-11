@@ -1,10 +1,7 @@
 package pro.devapp.walkietalkiek.ui.talk
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,75 +12,87 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Hearing
-import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import org.koin.androidx.compose.koinViewModel
 import pro.devapp.walkietalkiek.R
-import pro.devapp.walkietalkiek.core.settings.AppSettings
 import pro.devapp.walkietalkiek.core.settings.AppSettingsRepository
 import pro.devapp.walkietalkiek.core.theme.Spacing
 import pro.devapp.walkietalkiek.core.theme.extra
 import pro.devapp.walkietalkiek.engine.LinkState
-import pro.devapp.walkietalkiek.engine.LinkStats
 import pro.devapp.walkietalkiek.link.LinkRepository
-import pro.devapp.walkietalkiek.link.SavedPeer
+import pro.devapp.walkietalkiek.netbird.NetBirdManager
+import pro.devapp.walkietalkiek.netbird.NetBirdState
 import pro.devapp.walkietalkiek.protocol.FloorState
-import pro.devapp.walkietalkiek.ui.components.AppCard
-import pro.devapp.walkietalkiek.ui.components.LtrText
-import pro.devapp.walkietalkiek.ui.components.PeerAvatar
+import pro.devapp.walkietalkiek.ui.components.GlowSwitch
+import pro.devapp.walkietalkiek.ui.components.GraphMode
 import pro.devapp.walkietalkiek.ui.components.SignalBars
-import pro.devapp.walkietalkiek.ui.components.StatusPill
+import pro.devapp.walkietalkiek.ui.components.LinkGraph
+import pro.devapp.walkietalkiek.ui.components.MAX_SAMPLES
+import pro.devapp.walkietalkiek.ui.components.linkStatusText
+import pro.devapp.walkietalkiek.ui.haptics.rememberVibes
+import pro.devapp.walkietalkiek.ui.netBirdText
 
 class TalkViewModel(
     private val repository: LinkRepository,
-    settings: AppSettingsRepository
+    settings: AppSettingsRepository,
+    netBird: NetBirdManager
 ) : ViewModel() {
+    /** Non-null only while the built-in NetBird carries the link. */
+    val netBirdState = combine(netBird.useBuiltIn, netBird.state) { use, state -> if (use) state else null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val state = repository.state
     val peer = repository.peer
-    val online = repository.online
+    val online = repository.enabled
     val speaker = repository.speakerEnabled
     val settings = settings.settings
 
-    val stats = flow {
+    /** The other device is talking, or won the race: the button should shake. */
+    val rejections = repository.floorRejections
+
+    /** One latency sample per second (null = no link), newest last: feeds the graph. */
+    val latency = flow {
         while (true) {
-            emit(repository.stats())
+            emit((repository.state.value as? LinkState.Connected)?.rttMs)
             delay(1_000)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LinkStats())
+    }.scan(emptyList<Long?>()) { history, sample -> (history + sample).takeLast(MAX_SAMPLES) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun press() = repository.pressTalk()
     fun release() = repository.releaseTalk()
@@ -91,21 +100,43 @@ class TalkViewModel(
 }
 
 @Composable
-fun TalkScreen(onGoOnline: () -> Unit, viewModel: TalkViewModel = koinViewModel()) {
+fun TalkScreen(onOnlineChange: (Boolean) -> Unit, viewModel: TalkViewModel = koinViewModel()) {
     val state by viewModel.state.collectAsState()
     val peer by viewModel.peer.collectAsState()
     val online by viewModel.online.collectAsState()
     val speaker by viewModel.speaker.collectAsState()
     val settings by viewModel.settings.collectAsState()
-    val stats by viewModel.stats.collectAsState()
+    val latency by viewModel.latency.collectAsState()
+    val netBirdState by viewModel.netBirdState.collectAsState()
+
+    var rejectTick by remember { mutableIntStateOf(0) }
+    val vibes = rememberVibes(settings.vibrationEnabled)
+    LaunchedEffect(viewModel, vibes) {
+        viewModel.rejections.collect {
+            rejectTick++
+            vibes.rejected()
+        }
+    }
+
     TalkContent(
         state = state,
-        peer = peer,
+        peerName = (state as? LinkState.Connected)?.peer?.displayName ?: peer?.name ?: peer?.host.orEmpty(),
         online = online,
         speaker = speaker,
-        settings = settings,
-        stats = stats,
-        onGoOnline = onGoOnline,
+        maxTalkSeconds = settings.talkDurationSeconds,
+        latency = latency,
+        netBirdState = netBirdState,
+        rejectTick = rejectTick,
+        vibesPress = vibes::press,
+        vibesRelease = vibes::release,
+        vibesGranted = vibes::granted,
+        vibesIncoming = vibes::incoming,
+        onBlockedPress = {
+            // No request is sent: it is already known that this cannot work.
+            rejectTick++
+            vibes.rejected()
+        },
+        onOnlineChange = onOnlineChange,
         onPress = viewModel::press,
         onRelease = viewModel::release,
         onSpeaker = viewModel::setSpeaker
@@ -116,19 +147,25 @@ fun TalkScreen(onGoOnline: () -> Unit, viewModel: TalkViewModel = koinViewModel(
 @Composable
 fun TalkContent(
     state: LinkState,
-    peer: SavedPeer?,
+    peerName: String,
     online: Boolean,
     speaker: Boolean,
-    settings: AppSettings,
-    stats: LinkStats,
-    onGoOnline: () -> Unit,
+    maxTalkSeconds: Int,
+    latency: List<Long?>,
+    onOnlineChange: (Boolean) -> Unit,
     onPress: () -> Unit,
     onRelease: () -> Unit,
     onSpeaker: (Boolean) -> Unit,
+    netBirdState: NetBirdState? = null,
+    rejectTick: Int = 0,
+    vibesPress: () -> Unit = {},
+    vibesRelease: () -> Unit = {},
+    vibesGranted: () -> Unit = {},
+    vibesIncoming: () -> Unit = {},
+    onBlockedPress: () -> Unit = {},
     nowProvider: () -> Long = { System.nanoTime() / 1_000_000 }
 ) {
     val connected = state as? LinkState.Connected
-    val peerName = connected?.peer?.displayName ?: peer?.name ?: peer?.host.orEmpty()
     val floor = connected?.floor ?: FloorState.Idle
 
     // Ticks only while talking, to animate the remaining-time ring.
@@ -139,7 +176,7 @@ fun TalkContent(
             delay(100)
         }
     }
-    val maxTalkMs = settings.talkDurationSeconds * 1_000L
+    val maxTalkMs = maxTalkSeconds * 1_000L
     val elapsedMs = (floor as? FloorState.Talking)?.let { (nowMs - it.sinceMs).coerceIn(0, maxTalkMs) } ?: 0L
 
     val visual = when {
@@ -149,187 +186,223 @@ fun TalkContent(
         floor is FloorState.Listening -> PttVisual.LISTENING
         else -> PttVisual.IDLE
     }
-    val title = when (visual) {
-        PttVisual.IDLE -> stringResource(R.string.talk_hold)
-        PttVisual.REQUESTING -> stringResource(R.string.talk_requesting)
-        PttVisual.TALKING -> stringResource(R.string.talk_talking)
-        PttVisual.LISTENING -> stringResource(R.string.talk_listening, peerName)
-        PttVisual.DISABLED -> stringResource(R.string.talk_not_connected)
+
+    // One buzz per change of who has the floor.
+    var previousVisual by remember { mutableStateOf(visual) }
+    LaunchedEffect(visual) {
+        if (previousVisual == PttVisual.REQUESTING && visual == PttVisual.TALKING) vibesGranted()
+        if (previousVisual != PttVisual.LISTENING && visual == PttVisual.LISTENING) vibesIncoming()
+        previousVisual = visual
     }
-    val hint = when (visual) {
-        PttVisual.IDLE -> stringResource(R.string.talk_hint_idle)
-        PttVisual.TALKING -> stringResource(R.string.talk_remaining, ((maxTalkMs - elapsedMs + 999) / 1000).toInt())
-        PttVisual.DISABLED -> if (online) stringResource(R.string.talk_hint_waiting) else stringResource(R.string.talk_hint_offline)
-        else -> ""
+
+    val graphMode = when {
+        !online -> GraphMode.OFF
+        netBirdState is NetBirdState.Failed -> GraphMode.FAILED
+        connected == null && netBirdState != null && netBirdState !is NetBirdState.Online -> GraphMode.CONNECTING
+        connected != null -> when (floor) {
+            is FloorState.Talking, is FloorState.Requesting -> GraphMode.TALKING
+            is FloorState.Listening -> GraphMode.LISTENING
+            else -> GraphMode.CONNECTED
+        }
+        state is LinkState.Reconnecting -> GraphMode.RECONNECTING
+        else -> GraphMode.CONNECTING
     }
-    val titleColor = when (visual) {
-        PttVisual.TALKING -> MaterialTheme.extra.talking
-        PttVisual.LISTENING -> MaterialTheme.extra.listening
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val statusText = linkStatusText(state)
+    val netBirdLine = netBirdState?.let { netBirdText(it) }
+    val graphDescription = if (netBirdLine != null) "$statusText. NetBird: $netBirdLine" else statusText
+    val pttDescription = stringResource(
+        when (visual) {
+            PttVisual.IDLE -> R.string.talk_hold
+            PttVisual.REQUESTING -> R.string.talk_requesting
+            PttVisual.TALKING -> R.string.talk_talking
+            PttVisual.LISTENING -> R.string.talk_listening_short
+            PttVisual.DISABLED -> R.string.talk_not_connected
+        }
+    )
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight
-        val buttonSize = if (landscape) minOf(maxHeight * 0.9f, maxWidth * 0.42f, 320.dp)
-        else minOf(maxWidth * 0.86f, maxHeight * 0.5f, 340.dp)
+        val buttonSize = if (landscape) minOf(maxHeight * 0.92f, maxWidth * 0.42f, 320.dp)
+        else minOf(maxWidth * 0.92f, maxHeight * 0.52f, 360.dp)
 
-        @Composable
-        fun PeerPanel(modifier: Modifier) {
-            Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                PeerCard(peerName = peerName, fingerprint = peer?.fingerprint, state = state, rtt = connected?.rttMs)
-                if (!online) OfflineBanner(onGoOnline)
-                Spacer(Modifier.weight(1f, fill = landscape))
-                AudioRoute(speaker, onSpeaker)
-                Details(stats, connected?.rttMs)
-            }
+        val lastLatency = latency.lastOrNull { it != null }
+        val header: @Composable (Modifier) -> Unit = { m ->
+            StatusHeader(
+                modifier = m,
+                statusText = statusText,
+                online = online,
+                onOnlineChange = onOnlineChange,
+                graph = {
+                    LinkGraph(
+                        mode = graphMode,
+                        latencyMs = latency,
+                        description = graphDescription,
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
+                    )
+                },
+                details = listOfNotNull(
+                    if (connected != null && lastLatency != null) Detail(
+                        stringResource(R.string.talk_detail_latency),
+                        "\u2066$lastLatency ms\u2069",
+                        // Under 500 ms is fine for push-to-talk, up to a second is noticeable, beyond that it hurts.
+                        when {
+                            lastLatency < 500 -> MaterialTheme.extra.success
+                            lastLatency <= 1000 -> MaterialTheme.extra.warning
+                            else -> MaterialTheme.colorScheme.error
+                        }
+                    ) else null,
+                    if (peerName.isNotEmpty()) Detail(stringResource(R.string.talk_detail_device), peerName) else null,
+                    Detail(
+                        stringResource(R.string.talk_detail_network),
+                        stringResource(if (netBirdState != null) R.string.talk_network_netbird else R.string.talk_network_direct)
+                    )
+                ),
+                tone = when (graphMode) {
+                    GraphMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+                    GraphMode.FAILED, GraphMode.RECONNECTING -> MaterialTheme.colorScheme.error
+                    GraphMode.CONNECTING -> MaterialTheme.extra.warning
+                    else -> MaterialTheme.extra.success
+                },
+                rttMs = lastLatency
+            )
         }
-
-        @Composable
-        fun PttArea(modifier: Modifier) {
-            Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                PttButton(
-                    visual = visual,
-                    talkProgress = if (maxTalkMs > 0) elapsedMs / maxTalkMs.toFloat() else 0f,
-                    description = title,
-                    size = buttonSize,
-                    onPress = onPress,
-                    onRelease = onRelease
-                )
-                Spacer(Modifier.height(Spacing.lg))
-                AnimatedContent(
-                    targetState = title,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "pttTitle"
-                ) { text ->
-                    Text(text, style = MaterialTheme.typography.titleLarge, color = titleColor, textAlign = TextAlign.Center)
-                }
-                Text(
-                    hint.ifEmpty { " " },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
+        val ptt: @Composable () -> Unit = {
+            PttButton(
+                visual = visual,
+                talkProgress = if (maxTalkMs > 0) elapsedMs / maxTalkMs.toFloat() else 0f,
+                description = pttDescription,
+                size = buttonSize,
+                rejectTick = rejectTick,
+                onPress = {
+                    vibesPress()
+                    onPress()
+                },
+                onRelease = {
+                    vibesRelease()
+                    onRelease()
+                },
+                onBlockedPress = onBlockedPress
+            )
         }
 
         if (landscape) {
             Row(
                 Modifier.fillMaxSize().padding(horizontal = Spacing.screen, vertical = Spacing.md),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xl)
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                PeerPanel(Modifier.weight(1f).fillMaxSize())
-                PttArea(Modifier.weight(1f).fillMaxSize())
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xl)
+                ) {
+                    header(Modifier.fillMaxWidth())
+                    AudioOutputToggle(speaker, onSpeaker)
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { ptt() }
             }
         } else {
             Column(
                 Modifier.fillMaxSize().padding(horizontal = Spacing.screen, vertical = Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                PeerCard(peerName = peerName, fingerprint = peer?.fingerprint, state = state, rtt = connected?.rttMs)
-                if (!online) OfflineBanner(onGoOnline)
-                PttArea(Modifier.weight(1f).fillMaxWidth())
-                AudioRoute(speaker, onSpeaker)
-                Details(stats, connected?.rttMs)
+                header(Modifier.fillMaxWidth())
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { ptt() }
+                AudioOutputToggle(speaker, onSpeaker)
+                Spacer(Modifier.height(Spacing.sm))
             }
         }
     }
 }
 
-@Composable
-private fun PeerCard(peerName: String, fingerprint: String?, state: LinkState, rtt: Long?) {
-    AppCard {
-        Row(
-            Modifier.fillMaxWidth().padding(Spacing.lg),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PeerAvatar(peerName)
-            Spacer(Modifier.width(Spacing.md))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(peerName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                if (fingerprint != null) {
-                    LtrText(
-                        fingerprint,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.width(Spacing.sm))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusPill(state)
-                if (state is LinkState.Connected) SignalBars(rtt)
-            }
-        }
-    }
-}
+/** One labeled tile in the status card; [color] tints the value (null = normal text color). */
+private data class Detail(val label: String, val value: String, val color: Color? = null)
 
+/** Status label with the master switch, the live graph and a few labeled details. */
 @Composable
-private fun OfflineBanner(onGoOnline: () -> Unit) {
+private fun StatusHeader(
+    modifier: Modifier,
+    statusText: String,
+    online: Boolean,
+    onOnlineChange: (Boolean) -> Unit,
+    graph: @Composable () -> Unit,
+    details: List<Detail>,
+    tone: Color,
+    rttMs: Long?
+) {
+    val color by animateColorAsState(tone, label = "statusTone")
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.extra.warning.copy(alpha = 0.14f)
+        modifier,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.xs, bottom = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                stringResource(R.string.talk_offline_title),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.extra.warning
-            )
-            Button(onClick = onGoOnline) { Text(stringResource(R.string.action_go_online)) }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AudioRoute(speaker: Boolean, onSpeaker: (Boolean) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        SegmentedButton(
-            selected = speaker,
-            onClick = { onSpeaker(true) },
-            shape = SegmentedButtonDefaults.itemShape(0, 2),
-            icon = { Icon(Icons.Rounded.VolumeUp, null, Modifier.height(18.dp)) }
-        ) { Text(stringResource(R.string.talk_speaker)) }
-        SegmentedButton(
-            selected = !speaker,
-            onClick = { onSpeaker(false) },
-            shape = SegmentedButtonDefaults.itemShape(1, 2),
-            icon = { Icon(Icons.Rounded.Hearing, null, Modifier.height(18.dp)) }
-        ) { Text(stringResource(R.string.talk_earpiece)) }
-    }
-}
-
-@Composable
-private fun Details(stats: LinkStats, rtt: Long?) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        TextButton(onClick = { open = !open }) {
-            Text(stringResource(R.string.talk_details), style = MaterialTheme.typography.labelLarge)
-            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
-        }
-        AnimatedVisibility(open) {
-            AppCard {
-                Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DetailRow(stringResource(R.string.detail_latency), rtt?.let { "$it ms" } ?: "–")
-                    DetailRow(stringResource(R.string.detail_sent), stats.sentAudioPackets.toString())
-                    DetailRow(stringResource(R.string.detail_received), stats.receivedAudioPackets.toString())
-                    DetailRow(stringResource(R.string.detail_dropped), stats.droppedAudioFrames.toString())
-                    DetailRow(stringResource(R.string.detail_buffer), "${stats.jitterTargetFrames * 20} ms")
+        Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Row(
+                Modifier.fillMaxWidth().toggleable(value = online, role = Role.Switch, onValueChange = onOnlineChange),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Status pill: dot + label.
+                Row(
+                    Modifier.background(color.copy(alpha = 0.14f), CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).background(color, CircleShape))
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(statusText, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
+                }
+                Spacer(Modifier.weight(1f))
+                SignalBars(rttMs = if (online) rttMs else null, modifier = Modifier.size(width = 34.dp, height = 24.dp))
+                Spacer(Modifier.width(Spacing.lg))
+                GlowSwitch(checked = online)
+            }
+            graph()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                details.forEach { (label, value, valueColor) ->
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium)
+                            .padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text(
+                            value,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = valueColor ?: Color.Unspecified,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+/** Speaker or earpiece, as two round icon buttons. */
 @Composable
-private fun DetailRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LtrText(value, style = MaterialTheme.typography.bodyMedium, mono = false)
+private fun AudioOutputToggle(speaker: Boolean, onSpeaker: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutputOption(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.talk_speaker), speaker) { onSpeaker(true) }
+            OutputOption(Icons.Rounded.Hearing, stringResource(R.string.talk_earpiece), !speaker) { onSpeaker(false) }
+        }
+    }
+}
+
+@Composable
+private fun OutputOption(icon: ImageVector, description: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val background by animateColorAsState(if (selected) scheme.primary else Color.Transparent, label = "outputBg")
+    val tint by animateColorAsState(if (selected) scheme.onPrimary else scheme.onSurfaceVariant, label = "outputTint")
+    Box(
+        Modifier
+            .size(width = 64.dp, height = 44.dp)
+            .clip(CircleShape)
+            .background(background)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
     }
 }

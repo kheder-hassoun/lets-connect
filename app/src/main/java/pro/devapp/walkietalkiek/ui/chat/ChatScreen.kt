@@ -47,6 +47,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.runtime.mutableIntStateOf
+import pro.devapp.walkietalkiek.link.Transmission
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import org.koin.androidx.compose.koinViewModel
@@ -67,6 +76,7 @@ class ChatViewModel(private val repository: LinkRepository) : ViewModel() {
     val peer = repository.peer
 
     fun send(text: String): Boolean = repository.sendText(text)
+    fun setVisible(visible: Boolean) { repository.chatVisible.value = visible }
 }
 
 @Composable
@@ -74,6 +84,24 @@ fun ChatScreen(viewModel: ChatViewModel = koinViewModel()) {
     val messages by viewModel.messages.collectAsState()
     val state by viewModel.state.collectAsState()
     val peer by viewModel.peer.collectAsState()
+
+    // The chat counts as "seen" only while it is on screen and the app is in the foreground.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> viewModel.setVisible(true)
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> viewModel.setVisible(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) viewModel.setVisible(true)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.setVisible(false)
+        }
+    }
     ChatContent(messages, state, peer, onSend = viewModel::send)
 }
 
@@ -83,8 +111,9 @@ fun ChatContent(
     messages: List<ChatMessage>,
     state: LinkState,
     peer: SavedPeer?,
-    onSend: (String) -> Boolean
+    onSend: (String) -> Boolean,
 ) {
+
     val connected = state is LinkState.Connected
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -227,14 +256,20 @@ private fun MessageBubble(message: ChatMessage) {
                         Spacer(Modifier.width(4.dp))
                         val (icon, description) = when (message.status) {
                             ChatMessage.Status.SENDING -> Icons.Rounded.Schedule to R.string.chat_status_sending
+                            ChatMessage.Status.SENT -> Icons.Rounded.Done to R.string.chat_status_sent
                             ChatMessage.Status.DELIVERED -> Icons.Rounded.DoneAll to R.string.chat_status_delivered
+                            ChatMessage.Status.READ -> Icons.Rounded.DoneAll to R.string.chat_status_read
                             ChatMessage.Status.FAILED -> Icons.Rounded.ErrorOutline to R.string.chat_status_failed
                             ChatMessage.Status.RECEIVED -> Icons.Rounded.Done to R.string.chat_status_delivered
                         }
                         Icon(
                             icon,
                             contentDescription = stringResource(description),
-                            tint = if (message.status == ChatMessage.Status.FAILED) MaterialTheme.colorScheme.errorContainer else meta,
+                            tint = when (message.status) {
+                                ChatMessage.Status.FAILED -> MaterialTheme.colorScheme.errorContainer
+                                ChatMessage.Status.READ -> androidx.compose.ui.graphics.Color(0xFF7DE3FF)
+                                else -> meta
+                            },
                             modifier = Modifier.size(14.dp)
                         )
                     }

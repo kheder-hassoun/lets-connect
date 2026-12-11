@@ -37,6 +37,12 @@ class AppSettingsRepository(
         persist(updated)
     }
 
+    fun updateVibrationEnabled(enabled: Boolean) {
+        val updated = _settings.value.copy(vibrationEnabled = enabled)
+        _settings.value = updated
+        persist(updated)
+    }
+
     fun updateThemeMode(themeMode: ThemeMode) {
         val updated = _settings.value.copy(
             themeMode = themeMode
@@ -81,6 +87,7 @@ class AppSettingsRepository(
     private fun loadSettings(): AppSettings {
         val talkDuration = prefs.getInt(KEY_TALK_DURATION, 10).coerceIn(5, 120)
         val toneEnabled = prefs.getBoolean(KEY_TONE_ENABLED, true)
+        val vibrationEnabled = prefs.getBoolean(KEY_VIBRATION_ENABLED, true)
         val themeName = prefs.getString(KEY_THEME_COLOR, ThemeColor.BLUE.name)
         val showWelcomeTutorial = prefs.getBoolean(KEY_SHOW_WELCOME_TUTORIAL, true)
         val themeModeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
@@ -92,6 +99,7 @@ class AppSettingsRepository(
         return AppSettings(
             talkDurationSeconds = talkDuration,
             toneEnabled = toneEnabled,
+            vibrationEnabled = vibrationEnabled,
             themeColor = ThemeColor.entries.firstOrNull { it.name == themeName } ?: ThemeColor.BLUE,
             themeMode = ThemeMode.entries.firstOrNull { it.name == themeModeName } ?: ThemeMode.SYSTEM,
             appLanguage = AppLanguage.entries.firstOrNull { it.code == languageCode } ?: AppLanguage.ENGLISH,
@@ -119,6 +127,7 @@ class AppSettingsRepository(
         prefs.edit()
             .putInt(KEY_TALK_DURATION, settings.talkDurationSeconds)
             .putBoolean(KEY_TONE_ENABLED, settings.toneEnabled)
+            .putBoolean(KEY_VIBRATION_ENABLED, settings.vibrationEnabled)
             .putString(KEY_THEME_COLOR, settings.themeColor.name)
             .putString(KEY_THEME_MODE, settings.themeMode.name)
             .putString(KEY_APP_LANGUAGE, settings.appLanguage.code)
@@ -132,6 +141,7 @@ class AppSettingsRepository(
         const val KEY_TONE_ENABLED = "tone_enabled"
         const val KEY_THEME_COLOR = "theme_color"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_VIBRATION_ENABLED = "vibration_enabled"
         const val KEY_APP_LANGUAGE = "app_language"
         const val KEY_SHOW_WELCOME_TUTORIAL = "show_welcome_tutorial"
     }
@@ -140,6 +150,7 @@ class AppSettingsRepository(
 data class AppSettings(
     val talkDurationSeconds: Int = 10,
     val toneEnabled: Boolean = true,
+    val vibrationEnabled: Boolean = true,
     val themeColor: ThemeColor = ThemeColor.BLUE,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val appLanguage: AppLanguage = AppLanguage.ENGLISH,

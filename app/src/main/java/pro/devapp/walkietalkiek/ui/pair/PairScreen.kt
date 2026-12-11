@@ -57,6 +57,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
@@ -67,15 +70,26 @@ import pro.devapp.walkietalkiek.engine.LinkState
 import pro.devapp.walkietalkiek.link.LinkRepository
 import pro.devapp.walkietalkiek.link.LocalAddress
 import pro.devapp.walkietalkiek.link.SavedPeer
+import pro.devapp.walkietalkiek.netbird.NetBirdManager
+import pro.devapp.walkietalkiek.netbird.NetBirdState
+import pro.devapp.walkietalkiek.ui.netBirdText
 import pro.devapp.walkietalkiek.protocol.ProtocolInfo
 import pro.devapp.walkietalkiek.ui.components.AppCard
+import pro.devapp.walkietalkiek.ui.components.ConnectionSwitch
 import pro.devapp.walkietalkiek.ui.components.CopyableValue
 import pro.devapp.walkietalkiek.ui.components.RowDivider
 import pro.devapp.walkietalkiek.ui.components.SectionTitle
 
-class PairViewModel(private val repository: LinkRepository) : ViewModel() {
+class PairViewModel(
+    private val repository: LinkRepository,
+    private val netBird: NetBirdManager
+) : ViewModel() {
+    /** Non-null only while the built-in NetBird carries the link. */
+    val netBirdState = combine(netBird.useBuiltIn, netBird.state) { use, state -> if (use) state else null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val state = repository.state
-    val online = repository.online
+    val online = repository.enabled
     val peer = repository.peer
     val pairingMode = repository.pairingMode
     val deviceName = repository.deviceName
@@ -88,7 +102,12 @@ class PairViewModel(private val repository: LinkRepository) : ViewModel() {
         // Addresses change when Wi-Fi or the VPN comes and goes.
         viewModelScope.launch {
             while (true) {
-                _addresses.value = repository.localAddresses()
+                _addresses.value = if (netBird.useBuiltIn.value) {
+                    // Inside the built-in tunnel only the NetBird address is reachable.
+                    listOfNotNull(netBird.address()?.let { LocalAddress(it, "NetBird", isOverlay = true) })
+                } else {
+                    repository.localAddresses()
+                }
                 delay(3_000)
             }
         }
@@ -100,13 +119,14 @@ class PairViewModel(private val repository: LinkRepository) : ViewModel() {
 }
 
 @Composable
-fun PairScreen(viewModel: PairViewModel = koinViewModel()) {
+fun PairScreen(onOnlineChange: (Boolean) -> Unit, viewModel: PairViewModel = koinViewModel()) {
     val state by viewModel.state.collectAsState()
     val online by viewModel.online.collectAsState()
     val peer by viewModel.peer.collectAsState()
     val pairingMode by viewModel.pairingMode.collectAsState()
     val deviceName by viewModel.deviceName.collectAsState()
     val addresses by viewModel.addresses.collectAsState()
+    val netBirdState by viewModel.netBirdState.collectAsState()
     PairContent(
         state = state,
         online = online,
@@ -115,6 +135,8 @@ fun PairScreen(viewModel: PairViewModel = koinViewModel()) {
         deviceName = deviceName,
         fingerprint = viewModel.fingerprint,
         addresses = addresses,
+        netBirdState = netBirdState,
+        onOnlineChange = onOnlineChange,
         onConnect = viewModel::connect,
         onCancel = viewModel::cancel,
         onPairingMode = viewModel::setPairingMode
@@ -134,6 +156,8 @@ fun PairContent(
     deviceName: String,
     fingerprint: String,
     addresses: List<LocalAddress>,
+    netBirdState: NetBirdState? = null,
+    onOnlineChange: (Boolean) -> Unit,
     onConnect: (String, Int) -> Unit,
     onCancel: () -> Unit,
     onPairingMode: (Boolean) -> Unit,
@@ -175,15 +199,7 @@ fun PairContent(
             )
         }
 
-        if (!online) {
-            Text(
-                stringResource(R.string.pair_offline_hint),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center
-            )
-        }
+        ConnectionSwitch(enabled = online, onChange = onOnlineChange, detail = netBirdState?.let { netBirdText(it) })
 
         // This device
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -316,10 +332,17 @@ fun PairContent(
 @Composable
 private fun DialProgress(state: LinkState, target: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(Spacing.md))
+        // Only spin while something is actually being attempted.
+        if (state != LinkState.Stopped) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(Spacing.md))
+        }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             when (state) {
+                LinkState.Stopped -> Text(
+                    stringResource(R.string.pair_stopped, target),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 is LinkState.Reconnecting -> {
                     Text(stringResource(R.string.pair_retrying, target, ((state.retryInMs + 999) / 1000).toInt()))
                     state.lastError?.let {

@@ -12,6 +12,7 @@ import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_PONG
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_READY
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_TEXT
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_TEXT_ACK
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_TEXT_READ
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.InputStream
@@ -72,6 +73,7 @@ object FrameCodec {
             TYPE_FLOOR_RELEASE -> ControlMessage.FloorRelease(r.u32())
             TYPE_TEXT -> ControlMessage.Text(r.i64(), r.i64(), r.str())
             TYPE_TEXT_ACK -> ControlMessage.TextAck(r.i64())
+            TYPE_TEXT_READ -> ControlMessage.TextRead(r.i64())
             else -> ControlMessage.Unknown(type, r.rest())
         }
         // Trailing bytes are intentionally ignored: later revisions may append fields.
@@ -100,6 +102,7 @@ object FrameCodec {
             is ControlMessage.FloorRelease -> w.u32(m.burstId)
             is ControlMessage.Text -> w.i64(m.messageId).i64(m.sentAtEpochMs).str(m.text)
             is ControlMessage.TextAck -> w.i64(m.messageId)
+            is ControlMessage.TextRead -> w.i64(m.messageId)
             is ControlMessage.Unknown -> w.bytes(m.payload)
         }
         return w.toByteArray()

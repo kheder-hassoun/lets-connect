@@ -8,6 +8,7 @@
 !docs/protocol-*.md
 !docs/BUILD_AND_INSTALL.md
 !docs/HOW_IT_WORKS.md
+!docs/NETBIRD_EMBED_SPIKE.md
 
 **/kh-files/
 /kh-files/

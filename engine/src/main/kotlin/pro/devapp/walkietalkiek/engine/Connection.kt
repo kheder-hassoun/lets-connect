@@ -16,7 +16,6 @@ import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.OutputStream
-import java.net.Socket
 import java.security.SecureRandom
 
 /** [remote] = the peer ended the handshake (GOODBYE); otherwise we did. */
@@ -42,7 +41,7 @@ internal class Handshake(
  * Throws [HandshakeException] or [IOException]; the caller closes the socket.
  */
 internal fun performHandshake(
-    socket: Socket,
+    socket: TcpStream,
     identity: Identity,
     displayName: String,
     udpPort: Int,
@@ -51,10 +50,9 @@ internal fun performHandshake(
     random: SecureRandom,
     isTrusted: (peerKey: ByteArray) -> Boolean
 ): Handshake {
-    socket.soTimeout = timeoutMs
-    socket.tcpNoDelay = true
-    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
-    val output = BufferedOutputStream(socket.getOutputStream())
+    socket.setReadTimeout(timeoutMs)
+    val input = DataInputStream(BufferedInputStream(socket.input))
+    val output = BufferedOutputStream(socket.output)
     val nonce = ByteArray(ProtocolInfo.NONCE_SIZE).also(random::nextBytes)
 
     fun send(message: ControlMessage) {
@@ -112,7 +110,7 @@ internal fun performHandshake(
     if (receive() !is ControlMessage.Ready) {
         fail(GoodbyeReason.PROTOCOL_ERROR, "expected READY")
     }
-    socket.soTimeout = 0 // liveness is handled by PING/PONG from here on
+    socket.setReadTimeout(0) // liveness is handled by PING/PONG from here on
     return Handshake(
         peerKey = hello.identityKey,
         peerName = hello.displayName.take(64),
@@ -129,7 +127,7 @@ internal fun performHandshake(
  * [closed] completes (with the cause, or null) exactly once.
  */
 internal class Connection(
-    private val socket: Socket,
+    private val socket: TcpStream,
     val handshake: Handshake,
     val dialedByLocal: Boolean,
     val openedAtMs: Long,
@@ -137,8 +135,7 @@ internal class Connection(
     /** Token the peer must put on audio it sends to us. */
     val localAudioToken: Int
 ) {
-    val remoteAddress: java.net.InetAddress = socket.inetAddress
-    val remoteHost: String = socket.inetAddress.hostAddress ?: "?"
+    val remoteHost: String = socket.remoteHost
     val closed = CompletableDeferred<Throwable?>()
 
     @Volatile

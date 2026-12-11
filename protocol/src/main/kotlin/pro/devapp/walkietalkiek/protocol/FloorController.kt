@@ -30,7 +30,7 @@ sealed interface FloorEffect {
 class FloorController(
     private val localKey: ByteArray,
     private val peerKey: ByteArray,
-    private val requestTimeoutMs: Long = 2_000L,
+    private val requestTimeoutMs: Long = 6_000L,
     private val listenTimeoutMs: Long = 8_000L,
     var maxTalkMs: Long = 60_000L,
     private val nextBurstId: () -> Int

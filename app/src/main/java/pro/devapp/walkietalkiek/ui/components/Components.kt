@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,11 +27,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +51,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -75,7 +79,7 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = MaterialTheme.shapes.large
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
     if (onClick != null) {
         Surface(
             onClick = onClick,
@@ -138,6 +142,8 @@ fun SettingsRow(
     subtitle: String? = null,
     danger: Boolean = false,
     onClick: (() -> Unit)? = null,
+    /** Replaces the icon chip, e.g. with an avatar. */
+    leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null
 ) {
     val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -149,7 +155,10 @@ fun SettingsRow(
             .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(Spacing.lg))
+        } else if (icon != null) {
             Box(
                 Modifier
                     .size(36.dp)
@@ -271,6 +280,52 @@ fun ScreenHeader(title: String, modifier: Modifier = Modifier, subtitle: String?
     }
 }
 
+// ------------------------------------------------------------------------ master switch
+
+/**
+ * The one switch that starts or stops everything (the link now, NetBird when embedded).
+ * Turning it off keeps the paired device; only the connection is torn down.
+ */
+@Composable
+fun ConnectionSwitch(
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Extra status line, e.g. the built-in NetBird state. */
+    detail: String? = null
+) {
+    val tint = if (enabled) MaterialTheme.extra.success else MaterialTheme.colorScheme.onSurfaceVariant
+    AppCard(modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)
+                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Outlined.PowerSettingsNew, null, tint = tint, modifier = Modifier.size(20.dp)) }
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.connection_title), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(if (enabled) R.string.connection_on_body else R.string.connection_off_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (detail != null) {
+                    Text(detail, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Spacer(Modifier.width(Spacing.md))
+            // The row handles the tap; the Switch is only the visual.
+            Switch(checked = enabled, onCheckedChange = null)
+        }
+    }
+}
+
 // ------------------------------------------------------------------------ link status
 
 enum class LinkTone { GOOD, BUSY, WAITING, BAD, OFF }
@@ -377,3 +432,61 @@ fun PeerAvatar(name: String, modifier: Modifier = Modifier, size: Int = 48) {
 
 @Composable
 fun VerticalSpace(height: Int) = Spacer(Modifier.height(height.dp))
+
+
+/**
+ * A pill switch with a glowing violet track and a glossy thumb. Purely visual: put the
+ * toggleable on the surrounding row so the whole row is the touch target.
+ * The thumb travels with the layout direction, so it mirrors correctly in RTL.
+ */
+@Composable
+fun GlowSwitch(checked: Boolean, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        if (checked) 1f else 0f,
+        androidx.compose.animation.core.spring(0.6f, 500f),
+        label = "glowSwitch"
+    )
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val orchid = androidx.compose.ui.graphics.Color(0xFFC084FC)
+    Canvas(modifier.size(width = 60.dp, height = 34.dp)) {
+        val h = size.height
+        val r = h / 2f
+        val on = progress
+        // Glow under the track.
+        if (on > 0.01f) {
+            drawRoundRect(
+                scheme.primary.copy(alpha = 0.35f * on),
+                topLeft = Offset(-4.dp.toPx(), -4.dp.toPx()),
+                size = Size(size.width + 8.dp.toPx(), h + 8.dp.toPx()),
+                cornerRadius = CornerRadius(r + 4.dp.toPx())
+            )
+        }
+        drawRoundRect(
+            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                listOf(
+                    androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, scheme.primary, on),
+                    androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, orchid, on)
+                )
+            ),
+            cornerRadius = CornerRadius(r)
+        )
+        drawRoundRect(
+            androidx.compose.ui.graphics.lerp(scheme.outlineVariant, orchid, on),
+            cornerRadius = CornerRadius(r),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+        )
+        val travel = size.width - h
+        val frac = if (rtl) 1f - on else on
+        val cx = r + travel * frac
+        val tr = r - 4.dp.toPx()
+        drawCircle(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.25f), tr + 1.dp.toPx(), Offset(cx, r + 1.5.dp.toPx()))
+        drawCircle(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.graphics.lerp(androidx.compose.ui.graphics.Color(0xFFB8AFC9), androidx.compose.ui.graphics.Color(0xFFE9D5FF), on)),
+                startY = r - tr, endY = r + tr
+            ),
+            tr, Offset(cx, r)
+        )
+    }
+}

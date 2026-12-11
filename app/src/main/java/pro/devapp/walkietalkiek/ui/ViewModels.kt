@@ -1,9 +1,7 @@
 package pro.devapp.walkietalkiek.ui
 
 import androidx.lifecycle.ViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import pro.devapp.walkietalkiek.core.settings.AppSettingsRepository
 import pro.devapp.walkietalkiek.link.LinkRepository
 
@@ -16,13 +14,11 @@ class MainViewModel(
     val online = repository.online
     val peer = repository.peer
     val notices = repository.notices
+    val unread = repository.unreadCount
     val port: Int get() = repository.port
 
-    /** The user's choice; survives rotation, resets to "online" on a fresh process. */
-    private val _wantOnline = MutableStateFlow(true)
-    val wantOnline: StateFlow<Boolean> = _wantOnline.asStateFlow()
+    /** The master switch. Persisted: "off" stays off across restarts. */
+    val wantOnline: StateFlow<Boolean> = repository.enabled
 
-    fun setWantOnline(value: Boolean) {
-        _wantOnline.value = value
-    }
+    fun setWantOnline(value: Boolean) = repository.setEnabled(value)
 }

@@ -31,6 +31,43 @@ class NotificationController(private val context: Context) {
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
+    private fun ensureMessageChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel(
+            MESSAGE_CHANNEL_ID,
+            context.getString(R.string.notification_messages_channel),
+            NotificationManager.IMPORTANCE_HIGH
+        )
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+    }
+
+    /** A message arrived while the chat was not on screen. A newer one replaces the older. */
+    fun notifyMessage(from: String, text: String) {
+        ensureMessageChannel()
+        val open = PendingIntent.getActivity(
+            context,
+            2,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_CHAT, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(context, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(from)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(MESSAGE_NOTIFICATION_ID, notification) }
+            .onFailure { Timber.w(it, "message notification failed") }
+    }
+
+    fun cancelMessage() = NotificationManagerCompat.from(context).cancel(MESSAGE_NOTIFICATION_ID)
+
     fun build(state: LinkState, peer: SavedPeer?): Notification {
         val open = PendingIntent.getActivity(
             context,
@@ -88,6 +125,8 @@ class NotificationController(private val context: Context) {
 
     companion object {
         const val NOTIFICATION_ID = 233
+        const val MESSAGE_NOTIFICATION_ID = 234
+        private const val MESSAGE_CHANNEL_ID = "messages"
         private const val CHANNEL_ID = "link"
     }
 }

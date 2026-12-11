@@ -21,8 +21,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Edit
@@ -69,6 +72,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.height
+import pro.devapp.walkietalkiek.core.theme.extra
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
@@ -87,10 +95,15 @@ import pro.devapp.walkietalkiek.core.theme.PurplePalette
 import pro.devapp.walkietalkiek.core.theme.Spacing
 import pro.devapp.walkietalkiek.link.LinkRepository
 import pro.devapp.walkietalkiek.link.SavedPeer
+import pro.devapp.walkietalkiek.netbird.NetBirdManager
+import pro.devapp.walkietalkiek.netbird.NetBirdState
+import pro.devapp.walkietalkiek.service.LinkService
+import pro.devapp.walkietalkiek.ui.netBirdText
 import pro.devapp.walkietalkiek.protocol.ProtocolInfo
 import pro.devapp.walkietalkiek.ui.components.LtrText
 import pro.devapp.walkietalkiek.ui.components.RowDivider
 import pro.devapp.walkietalkiek.ui.components.ScreenHeader
+import pro.devapp.walkietalkiek.ui.components.PeerAvatar
 import pro.devapp.walkietalkiek.ui.components.SettingsGroup
 import pro.devapp.walkietalkiek.ui.components.SettingsRow
 import java.io.File
@@ -98,7 +111,8 @@ import java.io.File
 class SettingsViewModel(
     private val repository: LinkRepository,
     private val settingsRepository: AppSettingsRepository,
-    private val logs: DeviceLogStore
+    private val logs: DeviceLogStore,
+    val netBird: NetBirdManager
 ) : ViewModel() {
     val settings = settingsRepository.settings
     val deviceName = repository.deviceName
@@ -107,9 +121,12 @@ class SettingsViewModel(
     val fingerprint: String get() = repository.fingerprint
 
     fun setDeviceName(name: String) = repository.setDeviceName(name)
+    val enabled get() = repository.enabled.value
+    fun setEnabled(value: Boolean) = repository.setEnabled(value)
     fun forgetPeer() = repository.forgetPeer()
     fun setTalkSeconds(seconds: Int) = settingsRepository.updateTalkDurationSeconds(seconds)
     fun setTones(enabled: Boolean) = settingsRepository.updateToneEnabled(enabled)
+    fun setVibration(enabled: Boolean) = settingsRepository.updateVibrationEnabled(enabled)
     fun setThemeMode(mode: ThemeMode) = settingsRepository.updateThemeMode(mode)
     fun setThemeColor(color: ThemeColor) = settingsRepository.updateThemeColor(color)
     fun setLanguage(language: AppLanguage) = settingsRepository.updateAppLanguage(language)
@@ -123,44 +140,72 @@ interface SettingsActions {
     fun forgetPeer()
     fun setTalkSeconds(seconds: Int)
     fun setTones(enabled: Boolean)
+    fun setVibration(enabled: Boolean) {}
     fun setThemeMode(mode: ThemeMode)
     fun setThemeColor(color: ThemeColor)
     fun setLanguage(language: AppLanguage)
-    fun setOnline(online: Boolean)
     fun shareLogs()
     fun clearLogs()
     fun openAbout()
+    fun setUseBuiltInNetBird(use: Boolean) {}
+    fun connectNetBird(setupKey: String) {}
+    fun forgetNetBird() {}
 }
+
+/** What the NetBird section shows. */
+data class NetBirdUi(
+    val useBuiltIn: Boolean = false,
+    val state: NetBirdState = NetBirdState.Off,
+    val registered: Boolean = false
+)
 
 @Composable
 fun SettingsScreen(
-    onGoOnline: () -> Unit,
-    onGoOffline: () -> Unit,
     onOpenAbout: () -> Unit,
     viewModel: SettingsViewModel = koinViewModel()
 ) {
     val settings by viewModel.settings.collectAsState()
     val deviceName by viewModel.deviceName.collectAsState()
     val peer by viewModel.peer.collectAsState()
-    val online by viewModel.online.collectAsState()
+    val useBuiltIn by viewModel.netBird.useBuiltIn.collectAsState()
+    val netBirdState by viewModel.netBird.state.collectAsState()
+    val registered by viewModel.netBird.registered.collectAsState()
+    val netBird = NetBirdUi(useBuiltIn, netBirdState, registered)
     val context = LocalContext.current
     val actions = object : SettingsActions {
         override fun setDeviceName(name: String) = viewModel.setDeviceName(name)
         override fun forgetPeer() = viewModel.forgetPeer()
         override fun setTalkSeconds(seconds: Int) = viewModel.setTalkSeconds(seconds)
         override fun setTones(enabled: Boolean) = viewModel.setTones(enabled)
+        override fun setVibration(enabled: Boolean) = viewModel.setVibration(enabled)
         override fun setThemeMode(mode: ThemeMode) = viewModel.setThemeMode(mode)
         override fun setThemeColor(color: ThemeColor) = viewModel.setThemeColor(color)
         override fun setLanguage(language: AppLanguage) = viewModel.setLanguage(language)
-        override fun setOnline(online: Boolean) = if (online) onGoOnline() else onGoOffline()
         override fun shareLogs() = shareLogs(context, viewModel.logFiles())
         override fun clearLogs() {
             viewModel.clearLogs()
             Toast.makeText(context, R.string.settings_logs_cleared, Toast.LENGTH_SHORT).show()
         }
         override fun openAbout() = onOpenAbout()
+        override fun setUseBuiltInNetBird(use: Boolean) {
+            viewModel.netBird.setUseBuiltIn(use)
+            // Switch the running link to the other transport right away.
+            if (viewModel.enabled) LinkService.restart(context)
+        }
+        override fun connectNetBird(setupKey: String) {
+            viewModel.netBird.setPendingKey(setupKey)
+            viewModel.netBird.setUseBuiltIn(true)
+            viewModel.setEnabled(true)
+            LinkService.restart(context)
+        }
+        override fun forgetNetBird() {
+            // Forgetting the identity also turns the connection off; it cannot work without one.
+            viewModel.setEnabled(false)
+            LinkService.stop(context)
+            viewModel.netBird.forgetIdentity()
+        }
     }
-    SettingsContent(settings, deviceName, viewModel.fingerprint, peer, online, actions)
+    SettingsContent(settings, deviceName, peer, netBird, actions)
 }
 
 /** Stateless so it can be rendered in previews and screenshot tests. */
@@ -169,13 +214,11 @@ fun SettingsScreen(
 fun SettingsContent(
     settings: AppSettings,
     deviceName: String,
-    fingerprint: String,
     peer: SavedPeer?,
-    online: Boolean,
+    netBird: NetBirdUi,
     actions: SettingsActions
 ) {
     var confirmForget by rememberSaveable { mutableStateOf(false) }
-    var editName by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -186,33 +229,7 @@ fun SettingsContent(
     ) {
         ScreenHeader(stringResource(R.string.tab_settings))
 
-        // Connection
-        SettingsGroup {
-            SettingsRow(
-                title = stringResource(R.string.settings_connection),
-                subtitle = stringResource(if (online) R.string.settings_online_body else R.string.settings_offline_body),
-                icon = Icons.Outlined.PowerSettingsNew,
-                onClick = { actions.setOnline(!online) },
-                trailing = { Switch(checked = online, onCheckedChange = actions::setOnline) }
-            )
-        }
-
-        // This device
-        SettingsGroup(stringResource(R.string.settings_device)) {
-            SettingsRow(
-                title = stringResource(R.string.settings_device_name),
-                subtitle = deviceName,
-                icon = Icons.Outlined.PhoneAndroid,
-                onClick = { editName = true },
-                trailing = { Icon(Icons.Outlined.Edit, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            )
-            RowDivider()
-            SettingsRow(
-                title = stringResource(R.string.pair_fingerprint),
-                icon = Icons.Outlined.Fingerprint,
-                trailing = { LtrText(fingerprint, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            )
-        }
+        NetBirdSection(netBird, actions)
 
         // Paired device
         if (peer != null) {
@@ -273,6 +290,14 @@ fun SettingsContent(
                 onClick = { actions.setTones(!settings.toneEnabled) },
                 trailing = { Switch(checked = settings.toneEnabled, onCheckedChange = actions::setTones) }
             )
+            RowDivider()
+            SettingsRow(
+                title = stringResource(R.string.settings_vibration),
+                subtitle = stringResource(R.string.settings_vibration_body),
+                icon = Icons.Outlined.Vibration,
+                onClick = { actions.setVibration(!settings.vibrationEnabled) },
+                trailing = { Switch(checked = settings.vibrationEnabled, onCheckedChange = null) }
+            )
         }
 
         // Appearance
@@ -292,15 +317,6 @@ fun SettingsContent(
                             shape = SegmentedButtonDefaults.itemShape(index, modes.size),
                             icon = { Icon(icon, null, Modifier.size(18.dp)) }
                         ) { Text(stringResource(label), maxLines = 1) }
-                    }
-                }
-            }
-            RowDivider(start = 0)
-            Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                    ThemeColor.entries.forEach { color ->
-                        AccentSwatch(color, selected = settings.themeColor == color) { actions.setThemeColor(color) }
                     }
                 }
             }
@@ -376,67 +392,6 @@ fun SettingsContent(
             }
         )
     }
-    if (editName) {
-        var draft by rememberSaveable { mutableStateOf(deviceName) }
-        AlertDialog(
-            onDismissRequest = { editName = false },
-            title = { Text(stringResource(R.string.settings_device_name)) },
-            text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it.take(40) },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    actions.setDeviceName(draft)
-                    editName = false
-                }) { Text(stringResource(R.string.settings_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { editName = false }) { Text(stringResource(R.string.cancel)) }
-            }
-        )
-    }
-}
-
-/** Round color chip with a check when selected. Shows the accent as it appears in the current brightness. */
-@Composable
-private fun AccentSwatch(color: ThemeColor, selected: Boolean, onClick: () -> Unit) {
-    val dark = MaterialTheme.colorScheme.background.luminanceIsLow()
-    val palette = when (color) {
-        ThemeColor.BLUE -> BluePalette
-        ThemeColor.GREEN -> GreenPalette
-        ThemeColor.PURPLE -> PurplePalette
-    }
-    val fill = if (dark) palette.dark else palette.light
-    val name = stringResource(
-        when (color) {
-            ThemeColor.BLUE -> R.string.color_blue
-            ThemeColor.GREEN -> R.string.color_green
-            ThemeColor.PURPLE -> R.string.color_purple
-        }
-    )
-    val ring = MaterialTheme.colorScheme.onSurface
-    Box(
-        Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .then(if (selected) Modifier.border(2.dp, ring, CircleShape) else Modifier)
-            .padding(4.dp)
-            .clip(CircleShape)
-            .background(fill)
-            .clickable(onClick = onClick)
-            .semantics {
-                role = Role.RadioButton
-                contentDescription = name
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(22.dp))
-    }
 }
 
 private fun Color.luminanceIsLow(): Boolean = (0.299f * red + 0.587f * green + 0.114f * blue) < 0.5f
@@ -454,4 +409,94 @@ private fun shareLogs(context: Context, files: List<File>) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, null))
+}
+
+/**
+ * Carry the link through a NetBird network built into the app, so the NetBird app is not
+ * needed. The setup key is asked for once; after that this phone has its own identity.
+ */
+@Composable
+private fun NetBirdSection(netBird: NetBirdUi, actions: SettingsActions) {
+    var key by rememberSaveable { mutableStateOf("") }
+    var confirmForget by rememberSaveable { mutableStateOf(false) }
+
+    SettingsGroup(stringResource(R.string.netbird_title)) {
+        SettingsRow(
+            title = stringResource(R.string.netbird_use),
+            subtitle = stringResource(R.string.netbird_use_body),
+            icon = Icons.Outlined.Hub,
+            onClick = { actions.setUseBuiltInNetBird(!netBird.useBuiltIn) },
+            trailing = { Switch(checked = netBird.useBuiltIn, onCheckedChange = null) }
+        )
+        if (netBird.useBuiltIn) {
+            RowDivider()
+            val statusColor = when (netBird.state) {
+                is NetBirdState.Online -> MaterialTheme.extra.success
+                is NetBirdState.Failed -> MaterialTheme.colorScheme.error
+                NetBirdState.NeedsKey, NetBirdState.Connecting -> MaterialTheme.extra.warning
+                NetBirdState.Off -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.netbird_status),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Spacer(Modifier.width(Spacing.md))
+                Text(netBirdText(netBird.state), color = statusColor, style = MaterialTheme.typography.bodyMedium)
+            }
+            RowDivider(start = 0)
+            Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it.trim() },
+                    label = { Text(stringResource(R.string.netbird_key_label)) },
+                    supportingText = {
+                        Text(stringResource(if (netBird.registered) R.string.netbird_key_help_registered else R.string.netbird_key_help))
+                    },
+                    leadingIcon = { Icon(Icons.Outlined.VpnKey, null) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        actions.connectNetBird(key)
+                        key = ""
+                    },
+                    enabled = key.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text(stringResource(if (netBird.registered) R.string.netbird_register_again else R.string.netbird_connect)) }
+            }
+            if (netBird.registered) {
+                RowDivider()
+                SettingsRow(
+                    title = stringResource(R.string.netbird_forget),
+                    icon = Icons.Outlined.LinkOff,
+                    danger = true,
+                    onClick = { confirmForget = true }
+                )
+            }
+        }
+    }
+
+    if (confirmForget) {
+        AlertDialog(
+            onDismissRequest = { confirmForget = false },
+            title = { Text(stringResource(R.string.netbird_forget_title)) },
+            text = { Text(stringResource(R.string.netbird_forget_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmForget = false
+                    actions.forgetNetBird()
+                }) { Text(stringResource(R.string.netbird_forget_confirm), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text(stringResource(R.string.cancel)) } }
+        )
+    }
 }

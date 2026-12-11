@@ -37,29 +37,39 @@ val PurplePalette = AccentPalette(
     darkAlt = Color(0xFFFF8BCB)
 )
 
+/** "Cosmic violet": electric violet to neon orchid on near-black plum. */
+val CosmicPalette = AccentPalette(
+    light = Color(0xFF6D28D9),
+    dark = Color(0xFF8B5CF6),
+    lightAlt = Color(0xFFA855F7),
+    darkAlt = Color(0xFFC084FC)
+)
+
 /** Neutral surfaces. Cards sit on [background] one step lighter (light) / lighter (dark). */
 object Neutral {
-    // Light
-    val LightBackground = Color(0xFFF4F6FA)
+    // Light: lavender-tinted whites
+    val LightBackground = Color(0xFFF6F3FC)
     val LightSurface = Color(0xFFFFFFFF)
-    val LightContainerLow = Color(0xFFF8F9FC)
-    val LightContainer = Color(0xFFEDF0F6)
-    val LightContainerHigh = Color(0xFFE5E9F1)
-    val LightOutline = Color(0xFF8590A3)
-    val LightOutlineVariant = Color(0xFFDCE1EA)
-    val LightOnSurface = Color(0xFF0E1420)
-    val LightOnSurfaceVariant = Color(0xFF566176)
+    val LightContainerLow = Color(0xFFFAF8FE)
+    val LightContainer = Color(0xFFEFEAF9)
+    val LightContainerHigh = Color(0xFFE6DFF4)
+    val LightOutline = Color(0xFF8A7FA3)
+    val LightOutlineVariant = Color(0xFFDDD4F0)
+    val LightOnSurface = Color(0xFF16101F)
+    val LightOnSurfaceVariant = Color(0xFF5E5575)
 
-    // Dark
-    val DarkBackground = Color(0xFF090C12)
-    val DarkSurface = Color(0xFF121722)
-    val DarkContainerLow = Color(0xFF0F131C)
-    val DarkContainer = Color(0xFF1A2130)
-    val DarkContainerHigh = Color(0xFF232C3E)
-    val DarkOutline = Color(0xFF6C7890)
-    val DarkOutlineVariant = Color(0xFF262F40)
-    val DarkOnSurface = Color(0xFFEAEFF7)
-    val DarkOnSurfaceVariant = Color(0xFF9DA9BD)
+    // Dark: void black with obsidian-violet surfaces
+    val DarkBackground = Color(0xFF07050A)
+    val DarkSurface = Color(0xFF120D1D)
+    val DarkContainerLow = Color(0xFF0E0A16)
+    val DarkContainer = Color(0xFF171124)
+    val DarkContainerHigh = Color(0xFF211833)
+    val DarkOutline = Color(0xFF7A6E94)
+    val DarkOutlineVariant = Color(0xFF2E2250)
+    val DarkOnSurface = Color(0xFFFFFFFF)
+    val DarkOnSurfaceVariant = Color(0xFFA79EB8)
+    /** The faint plum glow behind the main content. */
+    val DarkGlow = Color(0xFF140A24)
 }
 
 /** Meaning-carrying colors that Material's scheme has no slot for. */
@@ -79,11 +89,11 @@ data class ExtraColors(
     companion object {
         fun forMode(dark: Boolean, accent: AccentPalette) = if (dark) {
             ExtraColors(
-                success = Color(0xFF4ADE9A),
+                success = Color(0xFF10B981),
                 onSuccess = Color(0xFF04150D),
                 warning = Color(0xFFFFB84D),
-                talking = Color(0xFFFF6B6B),
-                listening = Color(0xFF5EC8FF),
+                talking = Color(0xFFFB4F7A),
+                listening = Color(0xFF38BDF8),
                 brandStart = accent.dark,
                 brandEnd = accent.darkAlt
             )

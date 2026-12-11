@@ -67,6 +67,9 @@ sealed class ControlMessage(val type: Int) {
     data class Text(val messageId: Long, val sentAtEpochMs: Long, val text: String) : ControlMessage(TYPE_TEXT)
     data class TextAck(val messageId: Long) : ControlMessage(TYPE_TEXT_ACK)
 
+    /** The user has seen the message (the chat was open). Older peers ignore this type. */
+    data class TextRead(val messageId: Long) : ControlMessage(TYPE_TEXT_READ)
+
     /** A type this build does not know. Receivers ignore it. */
     class Unknown(type: Int, val payload: ByteArray) : ControlMessage(type)
 
@@ -83,5 +86,6 @@ sealed class ControlMessage(val type: Int) {
         const val TYPE_FLOOR_RELEASE = 0x23
         const val TYPE_TEXT = 0x30
         const val TYPE_TEXT_ACK = 0x31
+        const val TYPE_TEXT_READ = 0x32
     }
 }

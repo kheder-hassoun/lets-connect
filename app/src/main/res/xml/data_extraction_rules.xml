@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+. See backup_rules.xml for why link state is excluded. -->
+<!-- Android 12+. See backup_rules.xml for why link state is excluded.
+     Only shared preferences are included, so the message database (link.db) is never backed up. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="sharedpref" path="." />

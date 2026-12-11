@@ -21,6 +21,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -92,9 +96,13 @@ import pro.devapp.walkietalkiek.service.LinkService
 import pro.devapp.walkietalkiek.ui.chat.ChatScreen
 import pro.devapp.walkietalkiek.ui.pair.PairScreen
 import pro.devapp.walkietalkiek.ui.settings.SettingsScreen
+import pro.devapp.walkietalkiek.ui.components.BarItem
+import pro.devapp.walkietalkiek.ui.components.FloatingBottomBar
+import pro.devapp.walkietalkiek.ui.history.HistoryScreen
+import pro.devapp.walkietalkiek.ui.profile.ProfileScreen
 import pro.devapp.walkietalkiek.ui.talk.TalkScreen
 
-private enum class Tab(val label: Int) { TALK(R.string.tab_talk), CHAT(R.string.tab_chat), SETTINGS(R.string.tab_settings) }
+private enum class Tab { CHAT, HISTORY, TALK, PROFILE, SETTINGS }
 
 @Composable
 fun AppRoot(viewModel: MainViewModel = koinViewModel()) {
@@ -182,6 +190,7 @@ private fun LinkedApp(viewModel: MainViewModel) {
         viewModel.setWantOnline(false)
         LinkService.stop(context)
     }
+    val setOnline: (Boolean) -> Unit = { if (it) goOnline() else goOffline() }
     LaunchedEffect(wantOnline) {
         if (wantOnline) LinkService.start(context)
     }
@@ -189,8 +198,10 @@ private fun LinkedApp(viewModel: MainViewModel) {
         viewModel.notices.collect { notice -> snackbar.showSnackbar(noticeText(context, notice, viewModel.port)) }
     }
 
+    val unread by viewModel.unread.collectAsState()
     val paired = peer?.keyHex != null
     var tab by rememberSaveable { mutableStateOf(Tab.TALK) }
+    LaunchedEffect(Unit) { pro.devapp.walkietalkiek.MainActivity.openChat.collect { tab = Tab.CHAT } }
     var overlay by rememberSaveable { mutableStateOf<String?>(null) } // "about" | "settings"
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
@@ -202,31 +213,33 @@ private fun LinkedApp(viewModel: MainViewModel) {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (paired && overlay == null && !imeVisible) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                    Tab.entries.forEach { item ->
-                        NavigationBarItem(
-                            selected = tab == item,
-                            onClick = { tab = item },
-                            icon = {
-                                Icon(
-                                    when (item) {
-                                        Tab.TALK -> Icons.Rounded.Mic
-                                        Tab.CHAT -> Icons.AutoMirrored.Rounded.Chat
-                                        Tab.SETTINGS -> Icons.Rounded.Settings
-                                    },
-                                    contentDescription = null
-                                )
-                            },
-                            label = { Text(stringResource(item.label)) }
-                        )
-                    }
-                }
+                FloatingBottomBar(
+                    start = listOf(
+                        BarItem(Icons.AutoMirrored.Rounded.Chat, stringResource(R.string.tab_chat), tab == Tab.CHAT, unread) { tab = Tab.CHAT },
+                        BarItem(Icons.Rounded.History, stringResource(R.string.tab_history), tab == Tab.HISTORY) { tab = Tab.HISTORY }
+                    ),
+                    center = BarItem(Icons.Rounded.Mic, stringResource(R.string.tab_talk), tab == Tab.TALK) { tab = Tab.TALK },
+                    end = listOf(
+                        BarItem(Icons.Rounded.Person, stringResource(R.string.tab_profile), tab == Tab.PROFILE) { tab = Tab.PROFILE },
+                        BarItem(Icons.Rounded.Settings, stringResource(R.string.tab_settings), tab == Tab.SETTINGS) { tab = Tab.SETTINGS }
+                    )
+                )
             }
         }
     ) { padding ->
         Box(
             Modifier
                 .fillMaxSize()
+                .background(
+                    androidx.compose.ui.graphics.Brush.radialGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) 0.18f else 0.10f),
+                            androidx.compose.ui.graphics.Color.Transparent
+                        ),
+                        center = androidx.compose.ui.geometry.Offset(540f, 1300f),
+                        radius = 1100f
+                    )
+                )
                 .padding(padding)
                 .consumeWindowInsets(padding)
         ) {
@@ -240,18 +253,20 @@ private fun LinkedApp(viewModel: MainViewModel) {
                 when (current) {
                     "about" -> WithBackBar(onBack = { overlay = if (paired) null else "settings" }) { AboutContent() }
                     "settings" -> WithBackBar(onBack = { overlay = null }) {
-                        SettingsScreen(goOnline, goOffline, onOpenAbout = { overlay = "about" })
+                        SettingsScreen(onOpenAbout = { overlay = "about" })
                     }
                     "pair" -> Box(Modifier.fillMaxSize()) {
-                        PairScreen()
+                        PairScreen(onOnlineChange = setOnline)
                         IconButton(
                             onClick = { overlay = "settings" },
                             modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                         ) { Icon(Icons.Rounded.Settings, stringResource(R.string.tab_settings)) }
                     }
-                    Tab.TALK.name -> TalkScreen(onGoOnline = goOnline)
+                    Tab.TALK.name -> TalkScreen(onOnlineChange = setOnline)
                     Tab.CHAT.name -> ChatScreen()
-                    else -> SettingsScreen(goOnline, goOffline, onOpenAbout = { overlay = "about" })
+                    Tab.HISTORY.name -> HistoryScreen()
+                    Tab.PROFILE.name -> ProfileScreen()
+                    else -> SettingsScreen(onOpenAbout = { overlay = "about" })
                 }
             }
         }

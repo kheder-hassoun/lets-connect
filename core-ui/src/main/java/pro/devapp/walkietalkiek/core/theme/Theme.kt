@@ -17,11 +17,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import pro.devapp.walkietalkiek.core.settings.ThemeColor
 
-private fun paletteFor(themeColor: ThemeColor): AccentPalette = when (themeColor) {
-    ThemeColor.BLUE -> BluePalette
-    ThemeColor.GREEN -> GreenPalette
-    ThemeColor.PURPLE -> PurplePalette
-}
+/** The redesign has one signature look; the old accent choices all map to it. */
+@Suppress("UNUSED_PARAMETER")
+private fun paletteFor(themeColor: ThemeColor): AccentPalette = CosmicPalette
 
 /** A faint wash of [tint] over [base], used for "container" fills. */
 private fun wash(base: Color, tint: Color, amount: Float) = lerp(base, tint, amount)
@@ -61,11 +59,11 @@ private fun lightScheme(accent: Color): ColorScheme = lightColorScheme(
 
 private fun darkScheme(accent: Color): ColorScheme = darkColorScheme(
     primary = accent,
-    onPrimary = Color(0xFF07101F),
+    onPrimary = Color.White,
     primaryContainer = wash(Neutral.DarkSurface, accent, 0.20f),
     onPrimaryContainer = accent,
     secondary = accent,
-    onSecondary = Color(0xFF07101F),
+    onSecondary = Color.White,
     secondaryContainer = wash(Neutral.DarkSurface, accent, 0.22f),
     onSecondaryContainer = Neutral.DarkOnSurface,
     tertiary = Color(0xFF5EC8FF),

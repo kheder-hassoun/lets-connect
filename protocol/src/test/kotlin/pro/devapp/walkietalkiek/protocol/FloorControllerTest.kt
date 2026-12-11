@@ -105,8 +105,8 @@ class FloorControllerTest {
     fun `request times out without an answer`() {
         val p = Pair()
         p.applyLow(p.low.onPress(0))
-        assertTrue(p.low.onTick(1_999).isEmpty())
-        val effects = p.low.onTick(2_000)
+        assertTrue(p.low.onTick(5_999).isEmpty())
+        val effects = p.low.onTick(6_000)
         assertEquals(FloorState.Idle, p.low.state)
         assertTrue(effects.contains(FloorEffect.Failed(FloorFailure.TIMEOUT)))
     }

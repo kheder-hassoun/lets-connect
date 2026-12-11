@@ -2,10 +2,9 @@ package pro.devapp.walkietalkiek.engine
 
 import pro.devapp.walkietalkiek.protocol.AudioPacket
 import pro.devapp.walkietalkiek.protocol.JitterBuffer
-import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicLong
 
-internal class AudioTarget(val address: InetAddress, val port: Int, val token: Int)
+internal class AudioTarget(val host: String, val port: Int, val token: Int)
 
 /**
  * Encodes captured PCM and sends it as UDP datagrams. Frames captured before the floor
@@ -13,7 +12,7 @@ internal class AudioTarget(val address: InetAddress, val port: Int, val token: I
  * [onPcm] runs on the capture thread; everything else on the engine thread.
  */
 internal class AudioTransmitter(
-    private val send: (ByteArray, InetAddress, Int) -> Unit
+    private val send: (ByteArray, String, Int) -> Unit
 ) {
     private val lock = Any()
     private val encoder = OpusFrameEncoder()
@@ -88,7 +87,7 @@ internal class AudioTransmitter(
     private fun transmit(bytes: ByteArray) {
         val t = target ?: return
         if (bytes.isEmpty()) return
-        runCatching { send(bytes, t.address, t.port) }
+        runCatching { send(bytes, t.host, t.port) }
         sentPackets.incrementAndGet()
     }
 
