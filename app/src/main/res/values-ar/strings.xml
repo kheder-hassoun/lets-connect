@@ -224,4 +224,17 @@
     <string name="profile_section_device">الجهاز</string>
     <string name="profile_section_paired">مقترن مع</string>
     <string name="profile_network">الشبكة</string>
+    <string name="enc_title">التشفير</string>
+    <string name="enc_switch">تشفير الصوت</string>
+    <string name="enc_body">يشوّش صوتك بعبارة مرور مشتركة. يجب أن تكون نفسها على الهاتفين، وإلا سيسمع الهاتف الآخر تشويشًا فقط.</string>
+    <string name="enc_passphrase">عبارة المرور</string>
+    <string name="enc_help">8 أحرف على الأقل. أدخل العبارة نفسها على الهاتفين.</string>
+    <string name="enc_need_key">احفظ عبارة مرور أولًا.</string>
+    <string name="enc_generate">إنشاء</string>
+    <string name="enc_show">إظهار عبارة المرور</string>
+    <string name="enc_hide">إخفاء عبارة المرور</string>
+    <string name="enc_check_code">رمز التحقق من المفتاح</string>
+    <string name="enc_check_help">يجب أن يظهر الرمز نفسه على الهاتفين.</string>
+    <string name="talk_enc_encrypted">الصوت مشفّر</string>
+    <string name="talk_enc_mismatch">لا يمكن قراءة صوت الجهاز الآخر. التشفير معطّل هناك أو عبارة المرور مختلفة.</string>
 </resources>

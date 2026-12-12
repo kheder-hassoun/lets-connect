@@ -6,10 +6,12 @@
         <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="link_identity.xml" />
         <exclude domain="sharedpref" path="link_prefs.xml" />
+        <exclude domain="sharedpref" path="link_audio.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="link_identity.xml" />
         <exclude domain="sharedpref" path="link_prefs.xml" />
+        <exclude domain="sharedpref" path="link_audio.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import pro.devapp.walkietalkiek.engine.AudioSecurity
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -80,6 +83,7 @@ class TalkViewModel(
     val peer = repository.peer
     val online = repository.enabled
     val speaker = repository.speakerEnabled
+    val audioSecurity get() = repository.audioSecurity
     val settings = settings.settings
 
     /** The other device is talking, or won the race: the button should shake. */
@@ -108,6 +112,7 @@ fun TalkScreen(onOnlineChange: (Boolean) -> Unit, viewModel: TalkViewModel = koi
     val settings by viewModel.settings.collectAsState()
     val latency by viewModel.latency.collectAsState()
     val netBirdState by viewModel.netBirdState.collectAsState()
+    val audioSecurity by viewModel.audioSecurity.collectAsState()
 
     var rejectTick by remember { mutableIntStateOf(0) }
     val vibes = rememberVibes(settings.vibrationEnabled)
@@ -126,6 +131,7 @@ fun TalkScreen(onOnlineChange: (Boolean) -> Unit, viewModel: TalkViewModel = koi
         maxTalkSeconds = settings.talkDurationSeconds,
         latency = latency,
         netBirdState = netBirdState,
+        audioSecurity = audioSecurity,
         rejectTick = rejectTick,
         vibesPress = vibes::press,
         vibesRelease = vibes::release,
@@ -157,6 +163,7 @@ fun TalkContent(
     onRelease: () -> Unit,
     onSpeaker: (Boolean) -> Unit,
     netBirdState: NetBirdState? = null,
+    audioSecurity: AudioSecurity = AudioSecurity.OFF,
     rejectTick: Int = 0,
     vibesPress: () -> Unit = {},
     vibesRelease: () -> Unit = {},
@@ -263,7 +270,8 @@ fun TalkContent(
                     GraphMode.CONNECTING -> MaterialTheme.extra.warning
                     else -> MaterialTheme.extra.success
                 },
-                rttMs = lastLatency
+                rttMs = lastLatency,
+                security = audioSecurity
             )
         }
         val ptt: @Composable () -> Unit = {
@@ -328,7 +336,8 @@ private fun StatusHeader(
     graph: @Composable () -> Unit,
     details: List<Detail>,
     tone: Color,
-    rttMs: Long?
+    rttMs: Long?,
+    security: AudioSecurity
 ) {
     val color by animateColorAsState(tone, label = "statusTone")
     Surface(
@@ -352,11 +361,40 @@ private fun StatusHeader(
                     Text(statusText, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
+                if (security != AudioSecurity.OFF) {
+                    val lockColor = if (security == AudioSecurity.MISMATCH) MaterialTheme.colorScheme.error else MaterialTheme.extra.success
+                    Icon(
+                        if (security == AudioSecurity.MISMATCH) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                        contentDescription = stringResource(
+                            if (security == AudioSecurity.MISMATCH) R.string.talk_enc_mismatch else R.string.talk_enc_encrypted
+                        ),
+                        tint = lockColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(Spacing.md))
+                }
                 SignalBars(rttMs = if (online) rttMs else null, modifier = Modifier.size(width = 34.dp, height = 24.dp))
                 Spacer(Modifier.width(Spacing.lg))
                 GlowSwitch(checked = online)
             }
             graph()
+            if (security == AudioSecurity.MISMATCH) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f), MaterialTheme.shapes.medium)
+                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.LockOpen, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(
+                        stringResource(R.string.talk_enc_mismatch),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 details.forEach { (label, value, valueColor) ->
                     Column(

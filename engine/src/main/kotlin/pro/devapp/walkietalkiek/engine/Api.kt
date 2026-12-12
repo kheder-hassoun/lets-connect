@@ -92,6 +92,18 @@ sealed interface LinkEvent {
     data class Disconnected(val reason: String) : LinkEvent
 }
 
+/** State of the optional audio encryption, for the indicator in the app. */
+enum class AudioSecurity {
+    /** Encryption is off on this phone. */
+    OFF,
+
+    /** Encryption is on and nothing wrong has been heard. */
+    ON,
+
+    /** Audio arrived that this phone cannot read: the other side has encryption off, or a different key. */
+    MISMATCH
+}
+
 data class LinkStats(
     val sentAudioPackets: Long = 0,
     val receivedAudioPackets: Long = 0,

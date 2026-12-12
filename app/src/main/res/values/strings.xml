@@ -224,4 +224,17 @@
     <string name="profile_section_device">Device</string>
     <string name="profile_section_paired">Paired with</string>
     <string name="profile_network">Network</string>
+    <string name="enc_title">Encryption</string>
+    <string name="enc_switch">Encrypt audio</string>
+    <string name="enc_body">Scrambles your voice with a shared passphrase. Both phones need the same one, otherwise the other phone hears only static.</string>
+    <string name="enc_passphrase">Passphrase</string>
+    <string name="enc_help">At least 8 characters. Enter the same one on both phones.</string>
+    <string name="enc_need_key">Save a passphrase first.</string>
+    <string name="enc_generate">Generate</string>
+    <string name="enc_show">Show passphrase</string>
+    <string name="enc_hide">Hide passphrase</string>
+    <string name="enc_check_code">Key check code</string>
+    <string name="enc_check_help">Both phones must show the same code.</string>
+    <string name="talk_enc_encrypted">Audio is encrypted</string>
+    <string name="talk_enc_mismatch">Can\'t read the other device\'s audio. Encryption is off there, or the passphrase is different.</string>
 </resources>

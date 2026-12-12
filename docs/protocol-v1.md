@@ -162,8 +162,8 @@ u8   type = 1 (OPUS)
 u32  audioToken      // receiver's token from its HELLO
 u32  burstId
 u32  seq             // starts at 0 for every burst, +1 per 20 ms frame
-u8   flags           // bit0 = first frame of burst, bit1 = last frame of burst
-...  Opus payload    // one 20 ms frame
+u8   flags           // bit0 = first frame of burst, bit1 = last frame of burst, bit2 = payload encrypted
+...  payload         // one 20 ms Opus frame; or, with bit2 set, the encrypted form below
 ```
 
 - Codec: Opus, 16 kHz, mono, 20 ms frames, VoIP mode, ~20 kbps VBR, complexity 5.
@@ -171,6 +171,27 @@ u8   flags           // bit0 = first frame of burst, bit1 = last frame of burst
 - Audio captured while waiting for FLOOR_GRANT is held (≤ 1 s) and sent with seq 0.. once granted.
 - The burst ends with one silent frame carrying the LAST flag, sent 3 times (duplicates are dropped by seq).
 - The receiver drops datagrams from bursts other than the current `LISTENING` burst.
+
+### Optional audio encryption (pre-shared passphrase)
+
+Both users may type the same passphrase and switch encryption on. Only the audio payload is
+encrypted; the control channel (including chat) is not.
+
+- **Key:** `PBKDF2-HMAC-SHA256(passphrase, salt="LetsConnect-audio-v1", 120 000 iterations) → 32 bytes`.
+- **Cipher:** ChaCha20-Poly1305. With flag bit2 set the payload is
+  `u32 epoch | ciphertext | 16-byte tag`.
+- **Nonce (12 bytes):** `epoch | burstId | seq`. `epoch` is chosen at random by the sender for each burst,
+  so a (key, nonce) pair cannot repeat even though burst ids restart after an app restart.
+- **Associated data:** the 17 header bytes (with bit2 set). They stay readable, but changing any
+  of them makes the tag fail.
+- **Key check code:** the first 2 bytes of `SHA-256("LCv1-check" | key)` as 4 hex characters. Owners
+  compare it to confirm they typed the same passphrase.
+- **Both sides must agree.** A receiver plays a datagram only if "encrypted" matches its own setting
+  and the tag verifies. Anything else (peer plain, we encrypt; peer encrypts, we are plain; or a
+  different key) is replaced by locally generated static so the user hears that something is wrong,
+  and the app shows a warning. The flag is ignored by older builds, which will decode the
+  ciphertext as noise.
+- No forward secrecy: anyone who records the traffic and later learns the passphrase can decrypt it.
 
 ### Receive-side jitter buffer
 

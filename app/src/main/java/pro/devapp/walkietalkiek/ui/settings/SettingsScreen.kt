@@ -106,6 +106,15 @@ import pro.devapp.walkietalkiek.ui.components.ScreenHeader
 import pro.devapp.walkietalkiek.ui.components.PeerAvatar
 import pro.devapp.walkietalkiek.ui.components.SettingsGroup
 import pro.devapp.walkietalkiek.ui.components.SettingsRow
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import pro.devapp.walkietalkiek.protocol.AudioCipher
 import java.io.File
 
 class SettingsViewModel(
@@ -119,6 +128,11 @@ class SettingsViewModel(
     val peer = repository.peer
     val online = repository.online
     val fingerprint: String get() = repository.fingerprint
+    val encryptionEnabled = repository.audioEncryptionEnabled
+    val encryptionPassphrase = repository.audioPassphrase
+    val encryptionCheckCode = repository.audioCheckCode
+    fun setEncryption(enabled: Boolean) = repository.setAudioEncryption(enabled)
+    fun saveEncryptionPassphrase(passphrase: String) = repository.setAudioPassphrase(passphrase)
 
     fun setDeviceName(name: String) = repository.setDeviceName(name)
     val enabled get() = repository.enabled.value
@@ -148,9 +162,20 @@ interface SettingsActions {
     fun clearLogs()
     fun openAbout()
     fun setUseBuiltInNetBird(use: Boolean) {}
+    fun setEncryption(enabled: Boolean) {}
+    fun saveEncryptionPassphrase(passphrase: String) {}
     fun connectNetBird(setupKey: String) {}
     fun forgetNetBird() {}
 }
+
+/** What the Encryption section shows. */
+data class EncryptionUi(
+    val enabled: Boolean = false,
+    /** The saved passphrase (empty = none). */
+    val passphrase: String = "",
+    /** Short code derived from the saved passphrase; null until one is saved. */
+    val checkCode: String? = null
+)
 
 /** What the NetBird section shows. */
 data class NetBirdUi(
@@ -171,6 +196,9 @@ fun SettingsScreen(
     val netBirdState by viewModel.netBird.state.collectAsState()
     val registered by viewModel.netBird.registered.collectAsState()
     val netBird = NetBirdUi(useBuiltIn, netBirdState, registered)
+    val encEnabled by viewModel.encryptionEnabled.collectAsState()
+    val encPassphrase by viewModel.encryptionPassphrase.collectAsState()
+    val encCode by viewModel.encryptionCheckCode.collectAsState()
     val context = LocalContext.current
     val actions = object : SettingsActions {
         override fun setDeviceName(name: String) = viewModel.setDeviceName(name)
@@ -178,6 +206,8 @@ fun SettingsScreen(
         override fun setTalkSeconds(seconds: Int) = viewModel.setTalkSeconds(seconds)
         override fun setTones(enabled: Boolean) = viewModel.setTones(enabled)
         override fun setVibration(enabled: Boolean) = viewModel.setVibration(enabled)
+        override fun setEncryption(enabled: Boolean) = viewModel.setEncryption(enabled)
+        override fun saveEncryptionPassphrase(passphrase: String) = viewModel.saveEncryptionPassphrase(passphrase)
         override fun setThemeMode(mode: ThemeMode) = viewModel.setThemeMode(mode)
         override fun setThemeColor(color: ThemeColor) = viewModel.setThemeColor(color)
         override fun setLanguage(language: AppLanguage) = viewModel.setLanguage(language)
@@ -205,7 +235,7 @@ fun SettingsScreen(
             viewModel.netBird.forgetIdentity()
         }
     }
-    SettingsContent(settings, deviceName, peer, netBird, actions)
+    SettingsContent(settings, deviceName, peer, netBird, actions, EncryptionUi(encEnabled, encPassphrase, encCode))
 }
 
 /** Stateless so it can be rendered in previews and screenshot tests. */
@@ -216,7 +246,8 @@ fun SettingsContent(
     deviceName: String,
     peer: SavedPeer?,
     netBird: NetBirdUi,
-    actions: SettingsActions
+    actions: SettingsActions,
+    encryption: EncryptionUi = EncryptionUi()
 ) {
     var confirmForget by rememberSaveable { mutableStateOf(false) }
 
@@ -230,6 +261,8 @@ fun SettingsContent(
         ScreenHeader(stringResource(R.string.tab_settings))
 
         NetBirdSection(netBird, actions)
+
+        EncryptionSection(encryption, actions)
 
         // Paired device
         if (peer != null) {
@@ -498,5 +531,105 @@ private fun NetBirdSection(netBird: NetBirdUi, actions: SettingsActions) {
             },
             dismissButton = { TextButton(onClick = { confirmForget = false }) { Text(stringResource(R.string.cancel)) } }
         )
+    }
+}
+
+
+/** Audio encryption: the switch, the shared passphrase (typed or generated) and the check code. */
+@Composable
+private fun EncryptionSection(ui: EncryptionUi, actions: SettingsActions) {
+    var draft by rememberSaveable(ui.passphrase) { mutableStateOf(ui.passphrase) }
+    var visible by rememberSaveable { mutableStateOf(false) }
+    var needKey by rememberSaveable { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val valid = draft.trim().length >= AudioCipher.MIN_PASSPHRASE
+    val dirty = draft.trim() != ui.passphrase
+
+    SettingsGroup(stringResource(R.string.enc_title)) {
+        SettingsRow(
+            title = stringResource(R.string.enc_switch),
+            subtitle = stringResource(R.string.enc_body),
+            icon = Icons.Outlined.Lock,
+            onClick = {
+                if (!ui.enabled && ui.passphrase.length < AudioCipher.MIN_PASSPHRASE) {
+                    needKey = true // cannot switch on without a saved passphrase
+                } else {
+                    needKey = false
+                    actions.setEncryption(!ui.enabled)
+                }
+            },
+            trailing = { Switch(checked = ui.enabled, onCheckedChange = null) }
+        )
+        RowDivider(start = 0)
+        Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = {
+                    draft = it
+                    needKey = false
+                },
+                label = { Text(stringResource(R.string.enc_passphrase)) },
+                isError = needKey,
+                supportingText = {
+                    Text(stringResource(if (needKey) R.string.enc_need_key else R.string.enc_help))
+                },
+                leadingIcon = { Icon(Icons.Outlined.VpnKey, null) },
+                trailingIcon = {
+                    IconButton(onClick = { visible = !visible }) {
+                        Icon(
+                            if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            stringResource(if (visible) R.string.enc_hide else R.string.enc_show)
+                        )
+                    }
+                },
+                singleLine = true,
+                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        draft = AudioCipher.generatePassphrase()
+                        visible = true // show it, so it can be read out or copied
+                        needKey = false
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text(stringResource(R.string.enc_generate), maxLines = 1) }
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(draft.trim()))
+                        Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
+                    },
+                    enabled = draft.isNotBlank(),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text(stringResource(R.string.copy), maxLines = 1) }
+                Button(
+                    onClick = {
+                        actions.saveEncryptionPassphrase(draft.trim())
+                        needKey = false
+                    },
+                    enabled = valid && dirty,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text(stringResource(R.string.settings_save), maxLines = 1) }
+            }
+        }
+        if (ui.checkCode != null) {
+            RowDivider()
+            SettingsRow(
+                title = stringResource(R.string.enc_check_code),
+                subtitle = stringResource(R.string.enc_check_help),
+                icon = Icons.Outlined.Fingerprint,
+                trailing = {
+                    LtrText(
+                        ui.checkCode,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            )
+        }
     }
 }

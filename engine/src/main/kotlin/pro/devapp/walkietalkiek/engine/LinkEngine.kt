@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import pro.devapp.walkietalkiek.protocol.AudioCipher
 import pro.devapp.walkietalkiek.protocol.AudioPacket
 import pro.devapp.walkietalkiek.protocol.ControlMessage
 import pro.devapp.walkietalkiek.protocol.FloorController
@@ -30,6 +31,9 @@ import pro.devapp.walkietalkiek.protocol.ProtocolInfo
 import java.io.IOException
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicLong
+
+/** How long the "unreadable audio" warning stays after the last bad packet. */
+private const val MISMATCH_HOLD_MS = 4_000L
 
 data class EngineTiming(
     val pingIntervalMs: Long = 2_000L,
@@ -138,6 +142,29 @@ class LinkEngine(
         run?.post(Cmd.Release)
     }
 
+    @Volatile private var audioCipher: AudioCipher? = null
+
+    /** Wall-clock time of the last packet that could not be read (wrong key or the other side differs). */
+    @Volatile private var lastUnreadableMs = 0L
+
+    private val _audioSecurity = MutableStateFlow(AudioSecurity.OFF)
+    val audioSecurity: StateFlow<AudioSecurity> = _audioSecurity.asStateFlow()
+
+    /** The 32-byte audio key, or null to send and accept plain audio. Takes effect from the next burst. */
+    fun setAudioKey(key: ByteArray?) {
+        audioCipher = key?.let { AudioCipher(it) }
+        lastUnreadableMs = 0L
+        refreshAudioSecurity()
+    }
+
+    private fun refreshAudioSecurity() {
+        _audioSecurity.value = when {
+            System.currentTimeMillis() - lastUnreadableMs < MISMATCH_HOLD_MS -> AudioSecurity.MISMATCH
+            audioCipher != null -> AudioSecurity.ON
+            else -> AudioSecurity.OFF
+        }
+    }
+
     /** Returns the message id, or null if there is no connected peer. */
     fun sendText(text: String): Long? {
         val r = run ?: return null
@@ -207,10 +234,13 @@ class LinkEngine(
         private val kick = Channel<Unit>(Channel.CONFLATED)
         private val dialerInput = MutableStateFlow(DialerInput(peerConfig, false, 0))
 
-        val transmitter = AudioTransmitter { bytes, host, port ->
+        val transmitter = AudioTransmitter(cipher = { audioCipher }) { bytes, host, port ->
             udp.send(bytes, host, port)
         }
-        val receiver = AudioReceiver(audioIo, clock)
+        val receiver = AudioReceiver(audioIo, clock, cipher = { audioCipher }, onUnreadable = {
+            lastUnreadableMs = System.currentTimeMillis()
+            _audioSecurity.value = AudioSecurity.MISMATCH
+        })
 
         // Actor-confined state.
         private var session: Session? = null
@@ -427,6 +457,7 @@ class LinkEngine(
         }
 
         private fun onTick() {
+            refreshAudioSecurity()
             val s = session ?: return
             val now = clock()
             val floorState = s.floor.state

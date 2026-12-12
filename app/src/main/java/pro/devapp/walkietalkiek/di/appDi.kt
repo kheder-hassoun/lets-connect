@@ -10,6 +10,7 @@ import pro.devapp.walkietalkiek.netbird.NetBirdManager
 import pro.devapp.walkietalkiek.core.diagnostics.DeviceLogStore
 import pro.devapp.walkietalkiek.core.settings.AppSettingsRepository
 import pro.devapp.walkietalkiek.link.AudioRouteManager
+import pro.devapp.walkietalkiek.link.AudioSecretStore
 import pro.devapp.walkietalkiek.link.IdentityStore
 import pro.devapp.walkietalkiek.link.LinkPreferences
 import pro.devapp.walkietalkiek.link.LinkRepository
@@ -41,6 +42,7 @@ private fun Module.coreModule() {
 private fun Module.linkModule() {
     singleOf(::IdentityStore)
     singleOf(::LinkPreferences)
+    singleOf(::AudioSecretStore)
     singleOf(::NetworkMonitor)
     singleOf(::TonePlayer)
     singleOf(::AudioRouteManager)

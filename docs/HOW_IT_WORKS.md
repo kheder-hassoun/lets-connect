@@ -182,10 +182,18 @@ in memory only, so it's cleared when the app process ends.
 | Stranger connecting to your phone | Yes | Unknown keys are refused unless you turned on "Allow a new device" |
 | Someone pretending to be your paired phone | Yes | They can't sign with its private key |
 | Eavesdropping over the internet | Yes, via NetBird | WireGuard encrypts everything between the phones |
-| Eavesdropping on the same Wi-Fi without NetBird | **No** | v1 doesn't encrypt at the app layer. Planned for v2 (Noise protocol) |
+| Eavesdropping on the same Wi-Fi without NetBird | **Audio only, if you turn it on** | Settings → Encryption: both phones use the same passphrase, and the voice is encrypted (ChaCha20-Poly1305). Chat is not encrypted at the app layer |
 | Man in the middle during the *first* pairing | Only if you compare fingerprints | Trust on first use |
 
 **Recommendation:** use NetBird even when both phones are on the same Wi-Fi.
+
+### Audio encryption in practice
+
+1. On both phones: Settings → Encryption. Type the same passphrase (or press **Generate** on one
+   phone, copy it, and type it on the other), press **Save**, then turn on **Encrypt audio**.
+2. Compare the 4-character **key check code** shown on both phones. If it differs, a passphrase has a typo.
+3. If one phone has encryption off, or the passphrase differs, the other phone hears static instead
+   of speech and shows a red open-lock warning on the main screen.
 
 ## 9. Key numbers
 

@@ -34,6 +34,10 @@ import pro.devapp.walkietalkiek.protocol.FloorFailure
 import pro.devapp.walkietalkiek.protocol.FloorState
 import pro.devapp.walkietalkiek.protocol.Identity
 import pro.devapp.walkietalkiek.protocol.ProtocolInfo
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.withContext
+import pro.devapp.walkietalkiek.engine.AudioSecurity
+import pro.devapp.walkietalkiek.protocol.AudioCipher
 import timber.log.Timber
 import java.io.IOException
 
@@ -85,7 +89,8 @@ class LinkRepository(
     private val networkMonitor: NetworkMonitor,
     private val tones: TonePlayer,
     private val routes: AudioRouteManager,
-    private val database: LinkDatabase
+    private val database: LinkDatabase,
+    private val audioSecrets: AudioSecretStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -109,6 +114,38 @@ class LinkRepository(
     }
 
     val state: StateFlow<LinkState> get() = engine.state
+
+    // ------------------------------------------------------------------ audio encryption
+
+    val audioEncryptionEnabled: StateFlow<Boolean> = audioSecrets.enabled
+    val audioPassphrase: StateFlow<String> = audioSecrets.passphrase
+
+    /** The key derived from the saved passphrase (null if none or too short). Derivation is slow, so it runs off the main thread. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val derivedKey: StateFlow<ByteArray?> = audioSecrets.passphrase
+        .mapLatest { p ->
+            if (p.length >= AudioCipher.MIN_PASSPHRASE) withContext(Dispatchers.Default) { AudioCipher.deriveKey(p) } else null
+        }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Four characters the owners compare to confirm both typed the same passphrase. Null without a valid passphrase. */
+    val audioCheckCode: StateFlow<String?> = derivedKey
+        .map { key -> key?.let(AudioCipher::checkCode) }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** OFF, ON, or MISMATCH (audio arrived that this phone cannot read). */
+    val audioSecurity: StateFlow<AudioSecurity> get() = engine.audioSecurity
+
+    fun setAudioEncryption(enabled: Boolean) = audioSecrets.setEnabled(enabled)
+    fun setAudioPassphrase(passphrase: String) = audioSecrets.setPassphrase(passphrase)
+
+    init {
+        // Keep the engine's key in step with the switch and the passphrase.
+        scope.launch {
+            combine(audioSecrets.enabled, derivedKey) { on, key -> if (on) key else null }
+                .collect { engine.setAudioKey(it) }
+        }
+    }
     val peer: StateFlow<SavedPeer?> = prefs.peer
     val deviceName: StateFlow<String> = prefs.deviceName
     val speakerEnabled: StateFlow<Boolean> = prefs.speakerEnabled

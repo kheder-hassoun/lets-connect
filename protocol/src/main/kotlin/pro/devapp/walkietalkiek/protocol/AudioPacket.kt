@@ -12,6 +12,10 @@ class AudioPacket(
 ) {
     val isFirst: Boolean get() = flags and FLAG_FIRST != 0
     val isLast: Boolean get() = flags and FLAG_LAST != 0
+    val isEncrypted: Boolean get() = flags and FLAG_ENCRYPTED != 0
+
+    /** The 17 header bytes: authenticated (but not hidden) when the payload is encrypted. */
+    fun header(): ByteArray = encode().copyOf(HEADER_SIZE)
 
     fun encode(): ByteArray = WireWriter(HEADER_SIZE + payload.size)
         .u16(MAGIC)
@@ -31,6 +35,9 @@ class AudioPacket(
         const val HEADER_SIZE = 17
         const val FLAG_FIRST = 0x01
         const val FLAG_LAST = 0x02
+
+        /** The payload is `epoch(4) | ChaCha20-Poly1305 ciphertext+tag`. See [AudioCipher]. */
+        const val FLAG_ENCRYPTED = 0x04
         const val MAX_DATAGRAM = 1200
 
         /** Returns null for anything that is not a well-formed v1 Opus datagram. */

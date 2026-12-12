@@ -5,5 +5,6 @@
     <include domain="sharedpref" path="." />
     <exclude domain="sharedpref" path="link_identity.xml" />
     <exclude domain="sharedpref" path="link_prefs.xml" />
+    <exclude domain="sharedpref" path="link_audio.xml" />
     <!-- Only shared preferences are included, so the message database (link.db) is never backed up. -->
 </full-backup-content>

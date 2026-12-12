@@ -37,6 +37,18 @@ class FakeAudioIo : AudioIo {
         sink?.invoke(frame)
     }
 
+    /** Zero crossings of up to [max] pulled frames: ~17 for the 440 Hz test tone, 100+ for noise. */
+    fun pullCrossings(max: Int): List<Int> {
+        val out = mutableListOf<Int>()
+        repeat(max) {
+            val frame = source?.invoke() ?: return out
+            if (frame.maxOf { kotlin.math.abs(it.toInt()) } > 1000) {
+                out += (1 until frame.size).count { (frame[it - 1] < 0) != (frame[it] < 0) }
+            }
+        }
+        return out
+    }
+
     /** Pulls up to [max] frames like a playback thread would; returns how many were audible. */
     fun pullAudible(max: Int): Int {
         var audible = 0
@@ -168,6 +180,63 @@ class LinkEngineTest {
         a.releaseTalk()
         awaitState(a) { (it as? LinkState.Connected)?.floor == FloorState.Idle }
         awaitState(b) { (it as? LinkState.Connected)?.floor == FloorState.Idle }
+    }
+
+    private fun talkOnce(a: LinkEngine, b: LinkEngine, ioA: FakeAudioIo) {
+        a.pressTalk()
+        awaitState(a) { (it as? LinkState.Connected)?.floor is FloorState.Talking }
+        awaitState(b) { (it as? LinkState.Connected)?.floor is FloorState.Listening }
+        ioA.emitTone(30)
+        awaitCondition { b.stats().receivedAudioPackets >= 25 }
+    }
+
+    private val sharedKey = pro.devapp.walkietalkiek.protocol.AudioCipher.deriveKey("test passphrase one")
+    private val otherKey = pro.devapp.walkietalkiek.protocol.AudioCipher.deriveKey("test passphrase two")
+
+    @Test
+    fun `encrypted audio with the same key is heard as the tone`() {
+        val (a, b, io) = connectedPair()
+        a.setAudioKey(sharedKey)
+        b.setAudioKey(sharedKey)
+        talkOnce(a, b, io.first)
+        val crossings = io.second.pullCrossings(30)
+        assertTrue("expected audible audio", crossings.size >= 15)
+        assertTrue("expected the clean tone, got $crossings", crossings.all { it < 40 })
+        assertEquals(AudioSecurity.ON, b.audioSecurity.value)
+    }
+
+    @Test
+    fun `a different key is heard as noise and flagged`() {
+        val (a, b, io) = connectedPair()
+        a.setAudioKey(sharedKey)
+        b.setAudioKey(otherKey)
+        talkOnce(a, b, io.first)
+        val crossings = io.second.pullCrossings(30)
+        assertTrue("expected audible static", crossings.size >= 15)
+        assertTrue("expected noise, got $crossings", crossings.all { it > 60 })
+        assertEquals(AudioSecurity.MISMATCH, b.audioSecurity.value)
+    }
+
+    @Test
+    fun `encrypted sender and plain receiver gives noise on the plain side`() {
+        val (a, b, io) = connectedPair()
+        a.setAudioKey(sharedKey)
+        talkOnce(a, b, io.first)
+        val crossings = io.second.pullCrossings(30)
+        assertTrue(crossings.size >= 15)
+        assertTrue("expected noise, got $crossings", crossings.all { it > 60 })
+        assertEquals(AudioSecurity.MISMATCH, b.audioSecurity.value)
+    }
+
+    @Test
+    fun `plain sender and encrypting receiver gives noise on the encrypted side`() {
+        val (a, b, io) = connectedPair()
+        b.setAudioKey(sharedKey)
+        talkOnce(a, b, io.first)
+        val crossings = io.second.pullCrossings(30)
+        assertTrue(crossings.size >= 15)
+        assertTrue("expected noise, got $crossings", crossings.all { it > 60 })
+        assertEquals(AudioSecurity.MISMATCH, b.audioSecurity.value)
     }
 
     @Test
