@@ -47,6 +47,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material.icons.rounded.Group
+import pro.devapp.walkietalkiek.ui.contacts.ContactsScreen
+import pro.devapp.walkietalkiek.ui.components.PeerAvatar
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import pro.devapp.walkietalkiek.core.theme.Spacing
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
@@ -103,7 +112,7 @@ import pro.devapp.walkietalkiek.ui.history.HistoryScreen
 import pro.devapp.walkietalkiek.ui.profile.ProfileScreen
 import pro.devapp.walkietalkiek.ui.talk.TalkScreen
 
-private enum class Tab { CHAT, HISTORY, TALK, PROFILE, SETTINGS }
+private enum class Tab { CHAT, HISTORY, TALK, CONTACTS, SETTINGS }
 
 @Composable
 fun AppRoot(viewModel: MainViewModel = koinViewModel()) {
@@ -196,6 +205,7 @@ private fun rememberLocalizedContext(base: Context, language: AppLanguage): Loca
 private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
     val context = LocalContext.current
     val peer by viewModel.peer.collectAsState()
+    val deviceName by viewModel.deviceName.collectAsState()
     val wantOnline by viewModel.wantOnline.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
@@ -236,7 +246,7 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
                     ),
                     center = BarItem(Icons.Rounded.Mic, stringResource(R.string.tab_talk), tab == Tab.TALK) { tab = Tab.TALK },
                     end = listOf(
-                        BarItem(Icons.Rounded.Person, stringResource(R.string.tab_profile), tab == Tab.PROFILE) { tab = Tab.PROFILE },
+                        BarItem(Icons.Rounded.Group, stringResource(R.string.tab_contacts), tab == Tab.CONTACTS) { tab = Tab.CONTACTS },
                         BarItem(Icons.Rounded.Settings, stringResource(R.string.tab_settings), tab == Tab.SETTINGS) { tab = Tab.SETTINGS }
                     )
                 )
@@ -259,25 +269,70 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
                 .padding(padding)
                 .consumeWindowInsets(padding)
         ) {
+          Column(Modifier.fillMaxSize()) {
+            if (overlay == null) {
+                AppTopBar(
+                    title = stringResource(
+                        when (tab) {
+                            Tab.CHAT -> R.string.tab_chat
+                            Tab.HISTORY -> R.string.tab_history
+                            Tab.TALK -> R.string.app_name
+                            Tab.CONTACTS -> R.string.tab_contacts
+                            Tab.SETTINGS -> R.string.tab_settings
+                        }
+                    ),
+                    deviceName = deviceName,
+                    onProfile = { overlay = "profile" }
+                )
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             val screen = when {
                 overlay == "about" -> "about"
                 overlay == "settings" -> "settings"
+                overlay == "profile" -> "profile"
                 else -> tab.name
             }
             AnimatedContent(targetState = screen, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { current ->
                 when (current) {
                     "about" -> WithBackBar(onBack = { overlay = null }) { AboutContent() }
+                    "profile" -> WithBackBar(onBack = { overlay = null }) { ProfileScreen() }
                     "settings" -> WithBackBar(onBack = { overlay = null }) {
                         SettingsScreen(onOpenAbout = { overlay = "about" })
                     }
                     Tab.TALK.name -> TalkScreen(onOnlineChange = setOnline, onAddContact = onAddContact)
                     Tab.CHAT.name -> ChatScreen()
                     Tab.HISTORY.name -> HistoryScreen()
-                    Tab.PROFILE.name -> ProfileScreen()
+                    Tab.CONTACTS.name -> ContactsScreen(onAddContact = onAddContact)
                     else -> SettingsScreen(onOpenAbout = { overlay = "about" })
                 }
             }
+            }
+          }
         }
+    }
+}
+
+/** Title of the current tab on the left, this phone's avatar on the right (opens the profile). */
+@Composable
+private fun AppTopBar(title: String, deviceName: String, onProfile: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Spacing.screen),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.profile_open), onClick = onProfile),
+            contentAlignment = Alignment.Center
+        ) { PeerAvatar(deviceName, size = 36) }
     }
 }
 

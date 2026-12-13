@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -255,6 +256,17 @@ private fun MyCodePanel(address: String?, viewModel: AddContactViewModel) {
                 Image(bitmap, stringResource(R.string.contact_mycode_desc), Modifier.fillMaxWidth().aspectRatio(1f))
             }
             LtrText(address, style = MaterialTheme.typography.titleMedium)
+            val context = LocalContext.current
+            val chooserTitle = stringResource(R.string.share_qr_chooser)
+            val message = stringResource(R.string.share_qr_message)
+            OutlinedButton(
+                onClick = { shareQrImage(context, card.encode(), card.name, chooserTitle, message) },
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) {
+                androidx.compose.material3.Icon(Icons.Rounded.Share, null, Modifier.size(20.dp))
+                Spacer(Modifier.size(Spacing.sm))
+                Text(stringResource(R.string.share_qr))
+            }
             Text(
                 stringResource(R.string.contact_mycode_hint),
                 style = MaterialTheme.typography.bodyMedium,

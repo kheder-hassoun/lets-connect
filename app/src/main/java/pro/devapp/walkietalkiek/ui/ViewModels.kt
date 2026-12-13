@@ -13,6 +13,7 @@ class MainViewModel(
     val settings = settingsRepository.settings
     val online = repository.online
     val peer = repository.peer
+    val deviceName = repository.deviceName
     val notices = repository.notices
     val unread = repository.unreadCount
     val onboardingDone = repository.onboardingDone

@@ -290,4 +290,21 @@
     <string name="ob_contact_open">Add a contact</string>
     <string name="netbird_title_advanced">NetBird (advanced)</string>
     <string name="netbird_key_builtin_note">This app already includes a network key. Paste another only to use a different NetBird account.</string>
+    <string name="tab_contacts">Contacts</string>
+    <string name="contacts_title">Contacts</string>
+    <string name="contacts_subtitle">Tap someone to talk to them.</string>
+    <string name="contacts_empty_title">No contacts yet</string>
+    <string name="contacts_empty_body">Add the other phone to start talking. Scan its code, import a picture of it, or type its address.</string>
+    <string name="contacts_talking_to">Talking to</string>
+    <string name="contacts_unverified">Not verified yet</string>
+    <string name="profile_open">Open profile</string>
+    <string name="share_qr">Share my code</string>
+    <string name="share_qr_chooser">Share my code</string>
+    <string name="share_qr_message">Scan this code in Let\'s Connect to add me.</string>
+    <string name="settings_advanced">Advanced</string>
+    <string name="settings_advanced_summary_on">NetBird network, setup key and logs</string>
+    <string name="settings_advanced_summary_off">NetBird network, setup key and logs</string>
+    <string name="settings_advanced_show">Show advanced options</string>
+    <string name="settings_advanced_hide">Hide advanced options</string>
+    <string name="settings_developer">Developer</string>
 </resources>

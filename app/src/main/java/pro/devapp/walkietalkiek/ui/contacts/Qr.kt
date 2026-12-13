@@ -101,3 +101,54 @@ fun QrScannerView(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
     }
     AndroidView(factory = { previewView }, modifier = modifier)
 }
+
+
+/**
+ * A shareable picture of a contact code: the QR on white with the device name underneath,
+ * so the receiver knows whose it is when they find it in their gallery.
+ */
+fun qrShareBitmap(text: String, caption: String): Bitmap {
+    val qr = qrBitmap(text, 720)
+    val margin = 72
+    val captionHeight = 120
+    val out = Bitmap.createBitmap(qr.width + margin * 2, qr.height + margin * 2 + captionHeight, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(out)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    canvas.drawBitmap(qr, margin.toFloat(), margin.toFloat(), null)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK
+        textSize = 52f
+        textAlign = android.graphics.Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
+    canvas.drawText(caption.take(30), out.width / 2f, (margin + qr.height + 40 + captionHeight / 2).toFloat(), paint)
+    return out
+}
+
+/**
+ * Opens the Android share sheet with the code as a PNG. The picture is written to the app's cache
+ * and handed over through the FileProvider, so no storage permission is needed.
+ */
+fun shareQrImage(context: Context, text: String, caption: String, chooserTitle: String, message: String) {
+    val dir = java.io.File(context.cacheDir, "qr").apply { mkdirs() }
+    val file = java.io.File(dir, "lets-connect-code.png")
+    runCatching {
+        file.outputStream().use { qrShareBitmap(text, caption).compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }.onFailure {
+        Timber.w(it, "could not write QR image")
+        return
+    }
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        putExtra(android.content.Intent.EXTRA_TEXT, message)
+        clipData = android.content.ClipData.newRawUri("", uri)
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val chooser = android.content.Intent.createChooser(send, chooserTitle).apply {
+        // Started from an application context in tests; from an activity this is harmless.
+        if (context !is android.app.Activity) addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(chooser)
+}

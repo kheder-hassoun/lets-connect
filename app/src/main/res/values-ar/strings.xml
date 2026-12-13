@@ -290,4 +290,21 @@
     <string name="ob_contact_open">إضافة جهة اتصال</string>
     <string name="netbird_title_advanced">NetBird (متقدم)</string>
     <string name="netbird_key_builtin_note">يتضمن التطبيق مفتاح شبكة. ألصق مفتاحًا آخر فقط لاستخدام حساب NetBird مختلف.</string>
+    <string name="tab_contacts">جهات الاتصال</string>
+    <string name="contacts_title">جهات الاتصال</string>
+    <string name="contacts_subtitle">المس أحدهم للتحدث إليه.</string>
+    <string name="contacts_empty_title">لا توجد جهات اتصال بعد</string>
+    <string name="contacts_empty_body">أضف الهاتف الآخر لتبدأ التحدث. امسح رمزه أو استورد صورة له أو اكتب عنوانه.</string>
+    <string name="contacts_talking_to">تتحدث إليه</string>
+    <string name="contacts_unverified">لم يتم التحقق بعد</string>
+    <string name="profile_open">فتح الملف الشخصي</string>
+    <string name="share_qr">مشاركة رمزي</string>
+    <string name="share_qr_chooser">مشاركة رمزي</string>
+    <string name="share_qr_message">امسح هذا الرمز في Let\'s Connect لإضافتي.</string>
+    <string name="settings_advanced">متقدم</string>
+    <string name="settings_advanced_summary_on">شبكة NetBird ومفتاح الإعداد والسجلات</string>
+    <string name="settings_advanced_summary_off">شبكة NetBird ومفتاح الإعداد والسجلات</string>
+    <string name="settings_advanced_show">إظهار الخيارات المتقدمة</string>
+    <string name="settings_advanced_hide">إخفاء الخيارات المتقدمة</string>
+    <string name="settings_developer">المطور</string>
 </resources>

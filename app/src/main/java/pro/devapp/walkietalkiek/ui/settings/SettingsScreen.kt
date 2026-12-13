@@ -115,6 +115,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
 import pro.devapp.walkietalkiek.protocol.AudioCipher
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.rotate
 import java.io.File
 
 class SettingsViewModel(
@@ -262,8 +267,6 @@ fun SettingsContent(
     ) {
         ScreenHeader(stringResource(R.string.tab_settings))
 
-        NetBirdSection(netBird, actions)
-
         EncryptionSection(encryption, actions)
 
         // Paired device
@@ -371,20 +374,9 @@ fun SettingsContent(
             }
         }
 
-        // Diagnostics and About
-        SettingsGroup(stringResource(R.string.settings_diagnostics)) {
-            SettingsRow(
-                title = stringResource(R.string.settings_share_logs),
-                icon = Icons.Outlined.Share,
-                onClick = actions::shareLogs
-            )
-            RowDivider()
-            SettingsRow(
-                title = stringResource(R.string.settings_clear_logs),
-                icon = Icons.Outlined.DeleteSweep,
-                onClick = actions::clearLogs
-            )
-        }
+        AdvancedSection(netBird, actions)
+
+        // About
         SettingsGroup {
             SettingsRow(
                 title = stringResource(R.string.settings_about),
@@ -455,7 +447,7 @@ private fun NetBirdSection(netBird: NetBirdUi, actions: SettingsActions) {
     var key by rememberSaveable { mutableStateOf("") }
     var confirmForget by rememberSaveable { mutableStateOf(false) }
 
-    SettingsGroup(stringResource(if (netBird.hasBuiltInKey) R.string.netbird_title_advanced else R.string.netbird_title)) {
+    SettingsGroup(stringResource(R.string.netbird_title)) {
         SettingsRow(
             title = stringResource(R.string.netbird_use),
             subtitle = stringResource(R.string.netbird_use_body),
@@ -540,6 +532,58 @@ private fun NetBirdSection(netBird: NetBirdUi, actions: SettingsActions) {
     }
 }
 
+
+/**
+ * Rarely needed options, folded away until tapped. Today that is everything about NetBird; the
+ * header shows its status so a problem is visible without opening it, and it opens by itself
+ * when NetBird needs attention.
+ */
+@Composable
+private fun AdvancedSection(netBird: NetBirdUi, actions: SettingsActions) {
+    val needsAttention = netBird.useBuiltIn &&
+        (netBird.state is NetBirdState.Failed || netBird.state == NetBirdState.NeedsKey)
+    var expanded by rememberSaveable { mutableStateOf(needsAttention) }
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "advancedChevron")
+
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        SettingsGroup {
+            SettingsRow(
+                title = stringResource(R.string.settings_advanced),
+                subtitle = stringResource(
+                    if (netBird.useBuiltIn) R.string.settings_advanced_summary_on else R.string.settings_advanced_summary_off
+                ).let { if (netBird.useBuiltIn) "$it · ${netBirdText(netBird.state)}" else it },
+                icon = Icons.Outlined.Tune,
+                onClick = { expanded = !expanded },
+                trailing = {
+                    Icon(
+                        Icons.Outlined.ExpandMore,
+                        stringResource(if (expanded) R.string.settings_advanced_hide else R.string.settings_advanced_show),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.rotate(rotation)
+                    )
+                }
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                NetBirdSection(netBird, actions)
+                SettingsGroup(stringResource(R.string.settings_developer)) {
+                    SettingsRow(
+                        title = stringResource(R.string.settings_share_logs),
+                        icon = Icons.Outlined.Share,
+                        onClick = actions::shareLogs
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        title = stringResource(R.string.settings_clear_logs),
+                        icon = Icons.Outlined.DeleteSweep,
+                        onClick = actions::clearLogs
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** Audio encryption: the switch, the shared passphrase (typed or generated) and the check code. */
 @Composable
