@@ -181,7 +181,9 @@ data class EncryptionUi(
 data class NetBirdUi(
     val useBuiltIn: Boolean = false,
     val state: NetBirdState = NetBirdState.Off,
-    val registered: Boolean = false
+    val registered: Boolean = false,
+    /** This build ships with a setup key, so typing one is only an override. */
+    val hasBuiltInKey: Boolean = false
 )
 
 @Composable
@@ -195,7 +197,7 @@ fun SettingsScreen(
     val useBuiltIn by viewModel.netBird.useBuiltIn.collectAsState()
     val netBirdState by viewModel.netBird.state.collectAsState()
     val registered by viewModel.netBird.registered.collectAsState()
-    val netBird = NetBirdUi(useBuiltIn, netBirdState, registered)
+    val netBird = NetBirdUi(useBuiltIn, netBirdState, registered, viewModel.netBird.hasBuiltInKey)
     val encEnabled by viewModel.encryptionEnabled.collectAsState()
     val encPassphrase by viewModel.encryptionPassphrase.collectAsState()
     val encCode by viewModel.encryptionCheckCode.collectAsState()
@@ -453,7 +455,7 @@ private fun NetBirdSection(netBird: NetBirdUi, actions: SettingsActions) {
     var key by rememberSaveable { mutableStateOf("") }
     var confirmForget by rememberSaveable { mutableStateOf(false) }
 
-    SettingsGroup(stringResource(R.string.netbird_title)) {
+    SettingsGroup(stringResource(if (netBird.hasBuiltInKey) R.string.netbird_title_advanced else R.string.netbird_title)) {
         SettingsRow(
             title = stringResource(R.string.netbird_use),
             subtitle = stringResource(R.string.netbird_use_body),
@@ -488,7 +490,11 @@ private fun NetBirdSection(netBird: NetBirdUi, actions: SettingsActions) {
                     onValueChange = { key = it.trim() },
                     label = { Text(stringResource(R.string.netbird_key_label)) },
                     supportingText = {
-                        Text(stringResource(if (netBird.registered) R.string.netbird_key_help_registered else R.string.netbird_key_help))
+                        Text(stringResource(when {
+                            netBird.hasBuiltInKey -> R.string.netbird_key_builtin_note
+                            netBird.registered -> R.string.netbird_key_help_registered
+                            else -> R.string.netbird_key_help
+                        }))
                     },
                     leadingIcon = { Icon(Icons.Outlined.VpnKey, null) },
                     singleLine = true,

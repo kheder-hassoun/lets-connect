@@ -30,6 +30,7 @@ import pro.devapp.walkietalkiek.engine.Transport
 import pro.devapp.walkietalkiek.engine.LinkEvent
 import pro.devapp.walkietalkiek.engine.LinkState
 import pro.devapp.walkietalkiek.engine.LinkStats
+import pro.devapp.walkietalkiek.protocol.ContactCard
 import pro.devapp.walkietalkiek.protocol.FloorFailure
 import pro.devapp.walkietalkiek.protocol.FloorState
 import pro.devapp.walkietalkiek.protocol.Identity
@@ -147,6 +148,11 @@ class LinkRepository(
         }
     }
     val peer: StateFlow<SavedPeer?> = prefs.peer
+
+    /** Everyone saved; [peer] is the selected one. */
+    val contacts: StateFlow<List<SavedPeer>> = prefs.contacts
+    val onboardingDone: StateFlow<Boolean> = prefs.onboardingDone
+    fun setOnboardingDone(value: Boolean) = prefs.setOnboardingDone(value)
     val deviceName: StateFlow<String> = prefs.deviceName
     val speakerEnabled: StateFlow<Boolean> = prefs.speakerEnabled
 
@@ -252,17 +258,42 @@ class LinkRepository(
 
     // ------------------------------------------------------------------ pairing
 
-    fun connectTo(host: String, port: Int = ProtocolInfo.DEFAULT_PORT) {
-        val saved = SavedPeer(host = host.trim(), port = port, keyHex = null, name = null)
-        prefs.savePeer(saved)
-        engine.setPeer(saved.toConfig())
+    /** Adds a contact the user typed by address. Its key is learned (and pinned) on the first connection. */
+    fun addManualContact(host: String, port: Int = ProtocolInfo.DEFAULT_PORT, name: String? = null) {
+        select(SavedPeer(host = host.trim(), port = port, keyHex = null, name = name?.trim()?.takeIf { it.isNotEmpty() }))
     }
 
-    fun forgetPeer() {
-        // History stays in the database: pairing the same device again brings it back.
-        prefs.savePeer(null)
-        engine.setPeer(null)
+    /** Adds a contact from a scanned or imported code. The key is already known, so it is pinned from the start. */
+    fun addContact(card: ContactCard) {
+        if (card.keyHex == Identity.toHex(identity.publicKey)) return // that is this phone
+        select(SavedPeer(host = card.host, port = card.port, keyHex = card.keyHex, name = card.name.ifEmpty { null }))
     }
+
+    /** Switches to a saved contact: from now on it is the only device we dial and accept. */
+    fun selectContact(id: String) {
+        prefs.selectContact(id)
+        engine.setPeer(prefs.peer.value?.toConfig())
+    }
+
+    /** Removes a contact. Its chat and talk history stay in the database and come back if it is added again. */
+    fun removeContact(id: String) {
+        prefs.removeContact(id)
+        engine.setPeer(prefs.peer.value?.toConfig())
+    }
+
+    /** Removes the selected contact. */
+    fun forgetPeer() {
+        prefs.peer.value?.let { removeContact(it.id) }
+    }
+
+    private fun select(peer: SavedPeer) {
+        prefs.addContact(peer)
+        engine.setPeer(peer.toConfig())
+    }
+
+    /** The code another phone scans to add this one. [host] is this phone's reachable address. */
+    fun myCard(host: String): ContactCard =
+        ContactCard(prefs.deviceName.value, host, ProtocolInfo.DEFAULT_PORT, Identity.toHex(identity.publicKey))
 
     /** Deletes the chat and talk history with the paired device. */
     fun clearHistory() {
@@ -345,14 +376,18 @@ class LinkRepository(
         when (event) {
             is LinkEvent.PeerTrusted -> {
                 val current = prefs.peer.value
-                prefs.savePeer(
-                    SavedPeer(
-                        host = current?.host ?: event.peer.address,
-                        port = current?.port ?: ProtocolInfo.DEFAULT_PORT,
-                        keyHex = event.peer.keyHex,
-                        name = event.peer.displayName
+                val known = prefs.contacts.value.firstOrNull { it.keyHex == event.peer.keyHex }
+                when {
+                    // First connection to a contact added by address: pin its key.
+                    current != null && current.keyHex == null ->
+                        prefs.savePeer(current.copy(keyHex = event.peer.keyHex, name = event.peer.displayName))
+                    // Someone we already know connected during pairing: just switch to them.
+                    known != null -> prefs.selectContact(known.id)
+                    // A new device admitted while the add-contact screen was open.
+                    else -> prefs.addContact(
+                        SavedPeer(event.peer.address, ProtocolInfo.DEFAULT_PORT, event.peer.keyHex, event.peer.displayName)
                     )
-                )
+                }
                 setPairingMode(false)
                 notice(LinkNotice.Paired(event.peer.displayName), throttle = false)
             }

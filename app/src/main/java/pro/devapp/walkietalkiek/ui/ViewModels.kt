@@ -15,6 +15,7 @@ class MainViewModel(
     val peer = repository.peer
     val notices = repository.notices
     val unread = repository.unreadCount
+    val onboardingDone = repository.onboardingDone
     val port: Int get() = repository.port
 
     /** The master switch. Persisted: "off" stays off across restarts. */

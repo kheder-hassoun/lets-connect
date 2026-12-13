@@ -29,7 +29,6 @@ import pro.devapp.walkietalkiek.link.SavedPeer
 import pro.devapp.walkietalkiek.link.Transmission
 import pro.devapp.walkietalkiek.protocol.FloorState
 import pro.devapp.walkietalkiek.ui.chat.ChatContent
-import pro.devapp.walkietalkiek.ui.pair.PairContent
 import pro.devapp.walkietalkiek.netbird.NetBirdState
 import pro.devapp.walkietalkiek.ui.settings.NetBirdUi
 import pro.devapp.walkietalkiek.ui.settings.SettingsActions
@@ -99,24 +98,6 @@ class ScreenshotTest(private val dark: Boolean, private val arabic: Boolean) {
     @Test fun talkTalking() = shoot("talk_talking", talk(connected(FloorState.Talking(1, 6_500))))
     @Test fun talkListening() = shoot("talk_listening", talk(connected(FloorState.Listening(1, 0))))
     @Test fun talkReconnecting() = shoot("talk_reconnecting", talk(LinkState.Reconnecting("100.64.12.7:47100", 3, 4000, "timeout"), online = false))
-
-    @Test fun pairConnect() = shoot("pair_connect") {
-        PairContent(
-            state = LinkState.Waiting(false), online = true, peer = null, pairingMode = false,
-            deviceName = "Samsung SM-A546B", fingerprint = "3f2a 91c0 77de 0b1e 55aa",
-            addresses = listOf(LocalAddress("100.64.3.21", "wt0", true), LocalAddress("192.168.1.42", "wlan0", false)),
-            onOnlineChange = {}, onConnect = { _, _ -> }, onCancel = {}, onPairingMode = {}, initialHost = "100.64.12.7"
-        )
-    }
-
-    @Test fun pairWait() = shoot("pair_wait") {
-        PairContent(
-            state = LinkState.Waiting(true), online = true, peer = null, pairingMode = true,
-            deviceName = "Samsung SM-A546B", fingerprint = "3f2a 91c0 77de 0b1e 55aa",
-            addresses = listOf(LocalAddress("100.64.3.21", "wt0", true)),
-            onOnlineChange = {}, onConnect = { _, _ -> }, onCancel = {}, onPairingMode = {}
-        )
-    }
 
     @Test fun chat() = shoot("chat") {
         val now = 1_700_000_000_000L

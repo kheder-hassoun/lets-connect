@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pro.devapp.walkietalkiek.engine.Transport
+import pro.devapp.walkietalkiek.BuildConfig
 import timber.log.Timber
 import java.io.File
 
@@ -49,7 +50,7 @@ class NetBirdManager(context: Context) {
     private var transport: NetBirdTransport? = null
     @Volatile private var pendingKey: String? = null
 
-    private val _useBuiltIn = MutableStateFlow(prefs.getBoolean(KEY_USE_BUILT_IN, false))
+    private val _useBuiltIn = MutableStateFlow(prefs.getBoolean(KEY_USE_BUILT_IN, BuildConfig.NETBIRD_SETUP_KEY.isNotEmpty()))
     /** The user's choice: carry the link through the built-in NetBird instead of the phone's network. */
     val useBuiltIn: StateFlow<Boolean> = _useBuiltIn.asStateFlow()
 
@@ -59,6 +60,9 @@ class NetBirdManager(context: Context) {
     private val _registered = MutableStateFlow(isRegistered())
     /** This phone already has a NetBird identity (it registered with a setup key before). */
     val registered: StateFlow<Boolean> = _registered.asStateFlow()
+
+    /** This build carries a setup key, so users need not paste one. */
+    val hasBuiltInKey: Boolean = BuildConfig.NETBIRD_SETUP_KEY.isNotEmpty()
 
     fun setUseBuiltIn(value: Boolean) {
         _useBuiltIn.value = value
@@ -78,12 +82,14 @@ class NetBirdManager(context: Context) {
     suspend fun connect(): Transport? = mutex.withLock {
         transport?.let { return it }
 
-        val key = pendingKey
-        if (key != null && isRegistered()) {
-            // A new key means "register this phone again" (e.g. in another NetBird account).
+        val typed = pendingKey
+        if (typed != null && isRegistered()) {
+            // A key typed by the user means "register this phone again" (e.g. in another NetBird account).
             stateDir.deleteRecursively()
             _registered.value = false
         }
+        // The key built into the app is the fallback, used only to register.
+        val key = typed ?: BuildConfig.NETBIRD_SETUP_KEY.ifEmpty { null }
         if (!isRegistered() && key == null) {
             _state.value = NetBirdState.NeedsKey
             return null
@@ -93,7 +99,7 @@ class NetBirdManager(context: Context) {
             try {
                 // A registered phone logs in with its own saved keys; a key is only for registering.
                 val setupKey = if (isRegistered()) "" else key.orEmpty()
-                val created = Nbbridge.newNode(deviceName(), setupKey, "", stateDir.absolutePath)
+                val created = Nbbridge.newNode(deviceName(), setupKey, BuildConfig.NETBIRD_MANAGEMENT_URL, stateDir.absolutePath)
                 created.start(START_TIMEOUT_SECONDS)
                 node = created
                 pendingKey = null // registered: the key is spent, forget it

@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Optional build-time secrets, read from local.properties (git-ignored) or the environment.
+// netbird.setupKey: a NetBird setup key built into the app, so users never have to paste one.
+// netbird.managementUrl: only for self-hosted NetBird; empty = NetBird Cloud.
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+fun secret(name: String, env: String): String =
+    (localProps.getProperty(name) ?: System.getenv(env) ?: "").trim().replace("\"", "")
 
 android {
     namespace = "pro.devapp.walkietalkiek"
@@ -16,6 +28,9 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         versionCode = 6
         versionName = "2.0.0-alpha01"
+
+        buildConfigField("String", "NETBIRD_SETUP_KEY", "\"${secret("netbird.setupKey", "NETBIRD_SETUP_KEY")}\"")
+        buildConfigField("String", "NETBIRD_MANAGEMENT_URL", "\"${secret("netbird.managementUrl", "NETBIRD_MANAGEMENT_URL")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -75,6 +90,12 @@ dependencies {
     implementation(libs.koin.android)
     implementation(libs.koin.android.compose)
     implementation(libs.timber)
+    implementation(libs.zxing.core)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.mlkit.barcode.scanning)
 
     implementation(project(":core"))
     implementation(project(":core-ui"))

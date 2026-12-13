@@ -91,14 +91,89 @@ data class SavedPeer(
 ) {
     val fingerprint: String? get() = keyHex?.let { Identity.fingerprint(Identity.fromHex(it)) }
 
+    /** Stable identity of a contact: its key once known, its address before that. */
+    val id: String get() = keyHex ?: "$host:$port"
+
+    fun toJson(): org.json.JSONObject = org.json.JSONObject()
+        .put("host", host).put("port", port).put("key", keyHex ?: org.json.JSONObject.NULL).put("name", name ?: org.json.JSONObject.NULL)
+
+    companion object {
+        fun fromJson(o: org.json.JSONObject) = SavedPeer(
+            host = o.getString("host"),
+            port = o.optInt("port", ProtocolInfo.DEFAULT_PORT),
+            keyHex = if (o.isNull("key")) null else o.getString("key"),
+            name = if (o.isNull("name")) null else o.getString("name")
+        )
+    }
+
     fun toConfig() = PeerConfig(host = host, port = port, pinnedKey = keyHex?.let(Identity::fromHex))
 }
 
 class LinkPreferences(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private val _peer = MutableStateFlow(loadPeer())
+    private val _contacts = MutableStateFlow(loadContacts())
+    private val _selectedId = MutableStateFlow(prefs.getString(KEY_SELECTED, null))
+
+    /** Everyone this phone can talk to. */
+    val contacts: StateFlow<List<SavedPeer>> = _contacts.asStateFlow()
+
+    private val _peer = MutableStateFlow(computeSelected())
+
+    /** The selected contact: the only device this phone dials and accepts calls from. */
     val peer: StateFlow<SavedPeer?> = _peer.asStateFlow()
+
+    private fun computeSelected(): SavedPeer? =
+        _contacts.value.firstOrNull { it.id == _selectedId.value } ?: _contacts.value.firstOrNull()
+
+    /** Writes the list and selection, and refreshes [contacts] and [peer]. */
+    private fun commit(contacts: List<SavedPeer>, selectedId: String?) {
+        val unique = contacts.distinctBy { it.id }
+        _contacts.value = unique
+        _selectedId.value = selectedId?.takeIf { id -> unique.any { it.id == id } } ?: unique.firstOrNull()?.id
+        _peer.value = computeSelected()
+        prefs.edit()
+            .putString(KEY_CONTACTS, org.json.JSONArray(unique.map { it.toJson() }).toString())
+            .putString(KEY_SELECTED, _selectedId.value)
+            .apply()
+    }
+
+    /** Adds [peer] (or updates the one with the same id) and selects it. */
+    fun addContact(peer: SavedPeer) {
+        commit(_contacts.value.filterNot { it.id == peer.id } + peer, peer.id)
+    }
+
+    fun selectContact(id: String) {
+        if (_contacts.value.any { it.id == id }) commit(_contacts.value, id)
+    }
+
+    fun removeContact(id: String) {
+        val remaining = _contacts.value.filterNot { it.id == id }
+        commit(remaining, if (_selectedId.value == id) null else _selectedId.value)
+    }
+
+    /**
+     * Replaces the selected contact (e.g. when its key becomes known or its name changes).
+     * With null the selected contact is removed.
+     */
+    fun savePeer(peer: SavedPeer?) {
+        val selected = _selectedId.value
+        if (peer == null) {
+            if (selected != null) removeContact(selected)
+            return
+        }
+        val replaced = _contacts.value.map { if (it.id == selected) peer else it }
+        commit(if (replaced.any { it.id == peer.id }) replaced else replaced + peer, peer.id)
+    }
+
+    /** First-run guide finished (or skipped). */
+    private val _onboardingDone = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING, _contacts.value.isNotEmpty()))
+    val onboardingDone: StateFlow<Boolean> = _onboardingDone.asStateFlow()
+
+    fun setOnboardingDone(value: Boolean) {
+        _onboardingDone.value = value
+        prefs.edit().putBoolean(KEY_ONBOARDING, value).apply()
+    }
 
     private val _deviceName = MutableStateFlow(
         prefs.getString(KEY_DEVICE_NAME, null) ?: defaultDeviceName()
@@ -121,20 +196,6 @@ class LinkPreferences(context: Context) {
     private val _speakerEnabled = MutableStateFlow(prefs.getBoolean(KEY_SPEAKER, true))
     val speakerEnabled: StateFlow<Boolean> = _speakerEnabled.asStateFlow()
 
-    fun savePeer(peer: SavedPeer?) {
-        _peer.value = peer
-        prefs.edit().apply {
-            if (peer == null) {
-                remove(KEY_PEER_HOST); remove(KEY_PEER_PORT); remove(KEY_PEER_KEY); remove(KEY_PEER_NAME)
-            } else {
-                putString(KEY_PEER_HOST, peer.host)
-                putInt(KEY_PEER_PORT, peer.port)
-                putString(KEY_PEER_KEY, peer.keyHex)
-                putString(KEY_PEER_NAME, peer.name)
-            }
-        }.apply()
-    }
-
     fun setDeviceName(name: String) {
         val cleaned = name.trim().take(MAX_NAME).ifEmpty { defaultDeviceName() }
         _deviceName.value = cleaned
@@ -146,13 +207,22 @@ class LinkPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_SPEAKER, enabled).apply()
     }
 
-    private fun loadPeer(): SavedPeer? {
-        val host = prefs.getString(KEY_PEER_HOST, null) ?: return null
-        return SavedPeer(
-            host = host,
-            port = prefs.getInt(KEY_PEER_PORT, ProtocolInfo.DEFAULT_PORT),
-            keyHex = prefs.getString(KEY_PEER_KEY, null),
-            name = prefs.getString(KEY_PEER_NAME, null)
+    private fun loadContacts(): List<SavedPeer> {
+        prefs.getString(KEY_CONTACTS, null)?.let { json ->
+            runCatching {
+                val array = org.json.JSONArray(json)
+                return (0 until array.length()).map { SavedPeer.fromJson(array.getJSONObject(it)) }
+            }
+        }
+        // Older versions kept a single peer.
+        val host = prefs.getString(KEY_PEER_HOST, null) ?: return emptyList()
+        return listOf(
+            SavedPeer(
+                host = host,
+                port = prefs.getInt(KEY_PEER_PORT, ProtocolInfo.DEFAULT_PORT),
+                keyHex = prefs.getString(KEY_PEER_KEY, null),
+                name = prefs.getString(KEY_PEER_NAME, null)
+            )
         )
     }
 
@@ -161,6 +231,9 @@ class LinkPreferences(context: Context) {
 
     private companion object {
         const val PREFS = "link_prefs"
+        const val KEY_CONTACTS = "contacts"
+        const val KEY_SELECTED = "selected_contact"
+        const val KEY_ONBOARDING = "onboarding_done"
         const val KEY_PEER_HOST = "peer_host"
         const val KEY_PEER_PORT = "peer_port"
         const val KEY_PEER_KEY = "peer_key"

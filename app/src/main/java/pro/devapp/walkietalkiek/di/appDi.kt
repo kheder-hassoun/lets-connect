@@ -20,7 +20,8 @@ import pro.devapp.walkietalkiek.link.TonePlayer
 import pro.devapp.walkietalkiek.service.NotificationController
 import pro.devapp.walkietalkiek.ui.MainViewModel
 import pro.devapp.walkietalkiek.ui.chat.ChatViewModel
-import pro.devapp.walkietalkiek.ui.pair.PairViewModel
+import pro.devapp.walkietalkiek.ui.contacts.AddContactViewModel
+import pro.devapp.walkietalkiek.ui.onboarding.OnboardingViewModel
 import pro.devapp.walkietalkiek.ui.history.HistoryViewModel
 import pro.devapp.walkietalkiek.ui.profile.ProfileViewModel
 import pro.devapp.walkietalkiek.ui.settings.SettingsViewModel
@@ -54,7 +55,8 @@ private fun Module.linkModule() {
 
 private fun Module.viewModels() {
     viewModelOf(::MainViewModel)
-    viewModelOf(::PairViewModel)
+    viewModelOf(::AddContactViewModel)
+    viewModelOf(::OnboardingViewModel)
     viewModelOf(::TalkViewModel)
     viewModelOf(::ChatViewModel)
     viewModelOf(::SettingsViewModel)

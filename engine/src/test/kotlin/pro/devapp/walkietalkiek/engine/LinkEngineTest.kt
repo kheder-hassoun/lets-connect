@@ -147,6 +147,29 @@ class LinkEngineTest {
     }
 
     @Test
+    fun `pairing mode admits a new device even when another contact is selected`() {
+        val aId = Identity.generate()
+        val b = engine(name = "B")
+        val a = engine(identity = aId, name = "A")
+        val eventsB = recordEvents(b)
+        // B has selected some other, unrelated contact.
+        b.start()
+        b.setPeer(PeerConfig(host = "127.0.0.1", port = 1, pinnedKey = Identity.generate().publicKey))
+        a.start()
+        a.setPeer(peerOf(b))
+
+        // Not in pairing mode: refused, as before.
+        awaitCondition { eventsB.any { it is LinkEvent.PeerRejected } }
+        assertTrue(b.state.value !is LinkState.Connected)
+
+        // The add-contact screen opens: pairing mode admits A and B reports it as a new contact.
+        b.setAcceptNewPeers(true)
+        awaitState(b) { it is LinkState.Connected }
+        awaitCondition { eventsB.any { it is LinkEvent.PeerTrusted } }
+        assertTrue((b.state.value as LinkState.Connected).peer.keyHex == Identity.toHex(aId.publicKey))
+    }
+
+    @Test
     fun `pinned key mismatch is rejected by the dialer`() {
         val a = engine(name = "A")
         val b = engine(name = "B")

@@ -94,7 +94,8 @@ import pro.devapp.walkietalkiek.localization.AppLocaleManager
 import pro.devapp.walkietalkiek.protocol.FloorFailure
 import pro.devapp.walkietalkiek.service.LinkService
 import pro.devapp.walkietalkiek.ui.chat.ChatScreen
-import pro.devapp.walkietalkiek.ui.pair.PairScreen
+import pro.devapp.walkietalkiek.ui.contacts.AddContactScreen
+import pro.devapp.walkietalkiek.ui.onboarding.OnboardingScreen
 import pro.devapp.walkietalkiek.ui.settings.SettingsScreen
 import pro.devapp.walkietalkiek.ui.components.BarItem
 import pro.devapp.walkietalkiek.ui.components.FloatingBottomBar
@@ -116,10 +117,26 @@ fun AppRoot(viewModel: MainViewModel = koinViewModel()) {
         SystemBars(darkTheme)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             val micGranted = rememberMicPermission()
-            if (!micGranted.value) {
-                PermissionScreen(onGranted = { micGranted.value = true })
-            } else {
-                LinkedApp(viewModel)
+            val onboardingDone by viewModel.onboardingDone.collectAsState()
+            val context = LocalContext.current
+            var adding by rememberSaveable { mutableStateOf(false) }
+            Box(Modifier.fillMaxSize()) {
+                when {
+                    // First run: a guided setup (it asks for the permissions itself).
+                    !onboardingDone -> OnboardingScreen(
+                        onStartService = { LinkService.start(context) },
+                        onAddContact = { adding = true },
+                        onFinish = { micGranted.value = hasMic(context) }
+                    )
+                    !micGranted.value -> PermissionScreen(onGranted = { micGranted.value = true })
+                    else -> LinkedApp(viewModel, onAddContact = { adding = true })
+                }
+                if (adding) {
+                    BackHandler { adding = false }
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        WithBackBar(onBack = { adding = false }) { AddContactScreen(onDone = { adding = false }) }
+                    }
+                }
             }
         }
     }
@@ -176,7 +193,7 @@ private fun rememberLocalizedContext(base: Context, language: AppLanguage): Loca
     }
 
 @Composable
-private fun LinkedApp(viewModel: MainViewModel) {
+private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
     val context = LocalContext.current
     val peer by viewModel.peer.collectAsState()
     val wantOnline by viewModel.wantOnline.collectAsState()
@@ -199,20 +216,19 @@ private fun LinkedApp(viewModel: MainViewModel) {
     }
 
     val unread by viewModel.unread.collectAsState()
-    val paired = peer?.keyHex != null
     var tab by rememberSaveable { mutableStateOf(Tab.TALK) }
     LaunchedEffect(Unit) { pro.devapp.walkietalkiek.MainActivity.openChat.collect { tab = Tab.CHAT } }
     var overlay by rememberSaveable { mutableStateOf<String?>(null) } // "about" | "settings"
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    BackHandler(enabled = overlay != null) { overlay = if (overlay == "about" && !paired) "settings" else null }
-    BackHandler(enabled = overlay == null && paired && tab != Tab.TALK) { tab = Tab.TALK }
+    BackHandler(enabled = overlay != null) { overlay = null }
+    BackHandler(enabled = overlay == null && tab != Tab.TALK) { tab = Tab.TALK }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (paired && overlay == null && !imeVisible) {
+            if (overlay == null && !imeVisible) {
                 FloatingBottomBar(
                     start = listOf(
                         BarItem(Icons.AutoMirrored.Rounded.Chat, stringResource(R.string.tab_chat), tab == Tab.CHAT, unread) { tab = Tab.CHAT },
@@ -246,23 +262,15 @@ private fun LinkedApp(viewModel: MainViewModel) {
             val screen = when {
                 overlay == "about" -> "about"
                 overlay == "settings" -> "settings"
-                !paired -> "pair"
                 else -> tab.name
             }
             AnimatedContent(targetState = screen, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { current ->
                 when (current) {
-                    "about" -> WithBackBar(onBack = { overlay = if (paired) null else "settings" }) { AboutContent() }
+                    "about" -> WithBackBar(onBack = { overlay = null }) { AboutContent() }
                     "settings" -> WithBackBar(onBack = { overlay = null }) {
                         SettingsScreen(onOpenAbout = { overlay = "about" })
                     }
-                    "pair" -> Box(Modifier.fillMaxSize()) {
-                        PairScreen(onOnlineChange = setOnline)
-                        IconButton(
-                            onClick = { overlay = "settings" },
-                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                        ) { Icon(Icons.Rounded.Settings, stringResource(R.string.tab_settings)) }
-                    }
-                    Tab.TALK.name -> TalkScreen(onOnlineChange = setOnline)
+                    Tab.TALK.name -> TalkScreen(onOnlineChange = setOnline, onAddContact = onAddContact)
                     Tab.CHAT.name -> ChatScreen()
                     Tab.HISTORY.name -> HistoryScreen()
                     Tab.PROFILE.name -> ProfileScreen()

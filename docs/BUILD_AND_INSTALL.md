@@ -162,3 +162,20 @@ nc -vz <phone-ip> 47100
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | An older build signed with another key is installed: `adb uninstall pro.devapp.walkietalkiek`, then install again |
 | Phones never connect over NetBird | Check `nc -vz <ip> 47100`, and that NetBird is connected on **both** phones |
 | "The other device refused the connection" | Turn on **Allow a new device** on the other phone, or forget the device there and pair again |
+
+## Built-in NetBird setup key (optional)
+
+To ship the app with a NetBird key so users never paste one, add this to `local.properties`
+(git-ignored; never commit it):
+
+```properties
+netbird.setupKey=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
+# Only for a self-hosted NetBird; leave out for NetBird Cloud.
+netbird.managementUrl=https://netbird.example.com:443
+```
+
+On a build server use the environment variables `NETBIRD_SETUP_KEY` and `NETBIRD_MANAGEMENT_URL`.
+The values become `BuildConfig.NETBIRD_SETUP_KEY` / `NETBIRD_MANAGEMENT_URL`. A key inside an APK can be
+extracted, so make it a reusable key with an expiry and usage limit, auto-assign it to a group that
+an access policy limits to that group only, and revoke it in the dashboard if it leaks.
+Users can still type their own key in Settings → NetBird (advanced).

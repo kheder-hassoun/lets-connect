@@ -23,6 +23,18 @@ import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import pro.devapp.walkietalkiek.engine.AudioSecurity
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -81,6 +93,11 @@ class TalkViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val state = repository.state
     val peer = repository.peer
+    val contacts = repository.contacts
+    /** The raw NetBird state and whether it is in use, for the "Network" status line. */
+    val network = combine(netBird.useBuiltIn, netBird.state) { use, state -> if (use) state else null }
+    fun selectContact(id: String) = repository.selectContact(id)
+    fun removeContact(id: String) = repository.removeContact(id)
     val online = repository.enabled
     val speaker = repository.speakerEnabled
     val audioSecurity get() = repository.audioSecurity
@@ -104,7 +121,7 @@ class TalkViewModel(
 }
 
 @Composable
-fun TalkScreen(onOnlineChange: (Boolean) -> Unit, viewModel: TalkViewModel = koinViewModel()) {
+fun TalkScreen(onOnlineChange: (Boolean) -> Unit, onAddContact: () -> Unit, viewModel: TalkViewModel = koinViewModel()) {
     val state by viewModel.state.collectAsState()
     val peer by viewModel.peer.collectAsState()
     val online by viewModel.online.collectAsState()
@@ -113,6 +130,7 @@ fun TalkScreen(onOnlineChange: (Boolean) -> Unit, viewModel: TalkViewModel = koi
     val latency by viewModel.latency.collectAsState()
     val netBirdState by viewModel.netBirdState.collectAsState()
     val audioSecurity by viewModel.audioSecurity.collectAsState()
+    val contacts by viewModel.contacts.collectAsState()
 
     var rejectTick by remember { mutableIntStateOf(0) }
     val vibes = rememberVibes(settings.vibrationEnabled)
@@ -132,6 +150,13 @@ fun TalkScreen(onOnlineChange: (Boolean) -> Unit, viewModel: TalkViewModel = koi
         latency = latency,
         netBirdState = netBirdState,
         audioSecurity = audioSecurity,
+        contacts = ContactPicker(
+            items = contacts.map { ContactItem(it.id, it.name?.takeIf(String::isNotBlank) ?: it.host, it.host) },
+            selectedId = peer?.id,
+            onSelect = viewModel::selectContact,
+            onAdd = onAddContact,
+            onRemove = viewModel::removeContact
+        ),
         rejectTick = rejectTick,
         vibesPress = vibes::press,
         vibesRelease = vibes::release,
@@ -164,6 +189,7 @@ fun TalkContent(
     onSpeaker: (Boolean) -> Unit,
     netBirdState: NetBirdState? = null,
     audioSecurity: AudioSecurity = AudioSecurity.OFF,
+    contacts: ContactPicker = ContactPicker(),
     rejectTick: Int = 0,
     vibesPress: () -> Unit = {},
     vibesRelease: () -> Unit = {},
@@ -215,6 +241,18 @@ fun TalkContent(
         else -> GraphMode.CONNECTING
     }
     val statusText = linkStatusText(state)
+    val networkText = when {
+        !online -> stringResource(R.string.net_offline)
+        netBirdState is NetBirdState.Online -> stringResource(R.string.net_netbird_online, netBirdState.ip)
+        netBirdState == null -> stringResource(R.string.net_direct)
+        else -> netBirdText(netBirdState)
+    }
+    val networkTone = when {
+        !online -> MaterialTheme.colorScheme.onSurfaceVariant
+        netBirdState == null || netBirdState is NetBirdState.Online -> MaterialTheme.extra.success
+        netBirdState is NetBirdState.Connecting -> MaterialTheme.extra.warning
+        else -> MaterialTheme.colorScheme.error
+    }
     val netBirdLine = netBirdState?.let { netBirdText(it) }
     val graphDescription = if (netBirdLine != null) "$statusText. NetBird: $netBirdLine" else statusText
     val pttDescription = stringResource(
@@ -237,6 +275,9 @@ fun TalkContent(
             StatusHeader(
                 modifier = m,
                 statusText = statusText,
+                networkText = networkText,
+                networkTone = networkTone,
+                contacts = contacts,
                 online = online,
                 onOnlineChange = onOnlineChange,
                 graph = {
@@ -257,12 +298,7 @@ fun TalkContent(
                             lastLatency <= 1000 -> MaterialTheme.extra.warning
                             else -> MaterialTheme.colorScheme.error
                         }
-                    ) else null,
-                    if (peerName.isNotEmpty()) Detail(stringResource(R.string.talk_detail_device), peerName) else null,
-                    Detail(
-                        stringResource(R.string.talk_detail_network),
-                        stringResource(if (netBirdState != null) R.string.talk_network_netbird else R.string.talk_network_direct)
-                    )
+                    ) else null
                 ),
                 tone = when (graphMode) {
                     GraphMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -331,6 +367,9 @@ private data class Detail(val label: String, val value: String, val color: Color
 private fun StatusHeader(
     modifier: Modifier,
     statusText: String,
+    networkText: String,
+    networkTone: Color,
+    contacts: ContactPicker,
     online: Boolean,
     onOnlineChange: (Boolean) -> Unit,
     graph: @Composable () -> Unit,
@@ -356,9 +395,9 @@ private fun StatusHeader(
                     Modifier.background(color.copy(alpha = 0.14f), CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(8.dp).background(color, CircleShape))
+                    Box(Modifier.size(8.dp).background(networkTone, CircleShape))
                     Spacer(Modifier.width(Spacing.sm))
-                    Text(statusText, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
+                    Text(networkText, style = MaterialTheme.typography.labelLarge, color = networkTone, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
                 if (security != AudioSecurity.OFF) {
@@ -377,6 +416,7 @@ private fun StatusHeader(
                 Spacer(Modifier.width(Spacing.lg))
                 GlowSwitch(checked = online)
             }
+            ContactRow(contacts, statusText, color)
             graph()
             if (security == AudioSecurity.MISMATCH) {
                 Row(
@@ -395,7 +435,7 @@ private fun StatusHeader(
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            if (details.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 details.forEach { (label, value, valueColor) ->
                     Column(
                         Modifier
@@ -442,5 +482,112 @@ private fun OutputOption(icon: ImageVector, description: String, selected: Boole
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
+    }
+}
+
+
+data class ContactItem(val id: String, val name: String, val address: String)
+
+/** The contacts to choose from and what to do with them. */
+data class ContactPicker(
+    val items: List<ContactItem> = emptyList(),
+    val selectedId: String? = null,
+    val onSelect: (String) -> Unit = {},
+    val onAdd: () -> Unit = {},
+    val onRemove: (String) -> Unit = {}
+)
+
+/** "Talking to [name] ▾" with the connection status of that contact; opens the contact list. */
+@Composable
+private fun ContactRow(picker: ContactPicker, statusText: String, statusTone: Color) {
+    var open by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf<ContactItem?>(null) }
+    val selected = picker.items.firstOrNull { it.id == picker.selectedId }
+
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable(role = Role.DropdownList) { if (picker.items.isEmpty()) picker.onAdd() else open = true }
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                if (selected == null) Icons.Rounded.PersonAdd else Icons.Rounded.Person,
+                null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.contact_picker_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    selected?.name ?: stringResource(R.string.contact_none),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1
+                )
+            }
+            if (selected != null) {
+                Box(Modifier.size(8.dp).background(statusTone, CircleShape))
+                Spacer(Modifier.width(Spacing.sm))
+                Text(statusText, style = MaterialTheme.typography.labelMedium, color = statusTone, maxLines = 1)
+                Spacer(Modifier.width(Spacing.xs))
+            }
+            Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            picker.items.forEach { item ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(item.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(item.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    leadingIcon = {
+                        if (item.id == picker.selectedId) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        else Spacer(Modifier.size(24.dp))
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { open = false; confirmRemove = item }) {
+                            Icon(Icons.Rounded.Delete, stringResource(R.string.contact_remove), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    onClick = {
+                        open = false
+                        picker.onSelect(item.id)
+                    }
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.contact_add_new)) },
+                leadingIcon = { Icon(Icons.Rounded.PersonAdd, null, tint = MaterialTheme.colorScheme.primary) },
+                onClick = {
+                    open = false
+                    picker.onAdd()
+                }
+            )
+        }
+    }
+
+    confirmRemove?.let { item ->
+        AlertDialog(
+            onDismissRequest = { confirmRemove = null },
+            title = { Text(stringResource(R.string.contact_remove_title, item.name)) },
+            text = { Text(stringResource(R.string.contact_remove_body)) },
+            confirmButton = {
+                TextButton(onClick = { picker.onRemove(item.id); confirmRemove = null }) {
+                    Text(stringResource(R.string.contact_remove), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text(stringResource(R.string.contact_cancel)) } }
+        )
     }
 }

@@ -362,27 +362,36 @@ class LinkEngine(
             val existing = session
             if (existing != null) {
                 if (!existing.peer.identityKey.contentEquals(key)) {
-                    conn.close(GoodbyeReason.DUPLICATE_CONNECTION, "busy with another peer")
-                    accepted.complete(false)
-                    return
+                    if (acceptNewPeers && !conn.dialedByLocal) {
+                        // The user is adding a contact right now: that wins over the current link.
+                        closeSession(existing, "pairing a new device")
+                        existing.conn.close(GoodbyeReason.NORMAL, "pairing another device")
+                    } else {
+                        conn.close(GoodbyeReason.DUPLICATE_CONNECTION, "busy with another peer")
+                        accepted.complete(false)
+                        return
+                    }
+                } else {
+                    val localIsLower = Identity.compareKeys(identity.publicKey, key) < 0
+                    val existingStale = clock() - existing.conn.lastReceivedMs > timing.staleConnectionMs
+                    val keepNew = existingStale || conn.dialedByLocal == localIsLower
+                    log("duplicate connection with $peer: keepNew=$keepNew stale=$existingStale")
+                    if (!keepNew) {
+                        conn.close(GoodbyeReason.DUPLICATE_CONNECTION)
+                        accepted.complete(false)
+                        return
+                    }
+                    // Tear the old one down synchronously so its Closed event is ignored.
+                    closeSession(existing, "replaced by a newer connection")
+                    existing.conn.close(GoodbyeReason.DUPLICATE_CONNECTION)
                 }
-                val localIsLower = Identity.compareKeys(identity.publicKey, key) < 0
-                val existingStale = clock() - existing.conn.lastReceivedMs > timing.staleConnectionMs
-                val keepNew = existingStale || conn.dialedByLocal == localIsLower
-                log("duplicate connection with $peer: keepNew=$keepNew stale=$existingStale")
-                if (!keepNew) {
-                    conn.close(GoodbyeReason.DUPLICATE_CONNECTION)
-                    accepted.complete(false)
-                    return
-                }
-                // Tear the old one down synchronously so its Closed event is ignored.
-                closeSession(existing, "replaced by a newer connection")
-                existing.conn.close(GoodbyeReason.DUPLICATE_CONNECTION)
             }
 
-            if (pinned == null) {
-                val host = config?.host ?: conn.remoteHost
-                peerConfig = PeerConfig(host = host, port = config?.port ?: ProtocolInfo.DEFAULT_PORT, pinnedKey = key)
+            if (pinned == null || !pinned.contentEquals(key)) {
+                // Not the pinned device: either first contact (TOFU) or a new one admitted by pairing mode.
+                val newDevice = pinned != null
+                val host = if (newDevice) conn.remoteHost else config?.host ?: conn.remoteHost
+                peerConfig = PeerConfig(host = host, port = if (newDevice) ProtocolInfo.DEFAULT_PORT else config?.port ?: ProtocolInfo.DEFAULT_PORT, pinnedKey = key)
                 _events.tryEmit(LinkEvent.PeerTrusted(peer))
             }
 
@@ -409,7 +418,10 @@ class LinkEngine(
             val config = peerConfig
             val pinned = config?.pinnedKey
             return when {
-                pinned != null -> pinned.contentEquals(key)
+                pinned != null && pinned.contentEquals(key) -> true
+                // Pairing mode (the "add contact" screen is open): let a new device in even though
+                // another contact is selected. Only for connections it opens itself.
+                pinned != null -> acceptNewPeers && !dialedByLocal
                 dialedByLocal -> true // TOFU on the address the user gave us
                 config?.host != null && (config.host == remoteHost || remoteHost in resolvedHosts) -> true
                 else -> acceptNewPeers
