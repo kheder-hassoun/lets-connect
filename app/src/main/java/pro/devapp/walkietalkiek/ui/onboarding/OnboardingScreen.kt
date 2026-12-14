@@ -50,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -79,6 +80,11 @@ class OnboardingViewModel(
     val registered = netBird.registered
 
     /** Turns the master switch on (the service then brings NetBird up). */
+    val deviceName = repository.deviceName
+    val avatarId = repository.myAvatarId
+    fun setDeviceName(name: String) = repository.setDeviceName(name)
+    fun setAvatar(id: Int) = repository.setMyAvatar(id)
+
     fun connect(typedKey: String) {
         netBird.setUseBuiltIn(true)
         if (typedKey.isNotBlank()) netBird.setPendingKey(typedKey)
@@ -88,7 +94,7 @@ class OnboardingViewModel(
     fun finish() = repository.setOnboardingDone(true)
 }
 
-private const val STEPS = 4
+private const val STEPS = 5
 
 @Composable
 fun OnboardingScreen(
@@ -98,6 +104,11 @@ fun OnboardingScreen(
     viewModel: OnboardingViewModel = koinViewModel()
 ) {
     var step by rememberSaveable { mutableIntStateOf(0) }
+    val savedName by viewModel.deviceName.collectAsState()
+    val savedAvatar by viewModel.avatarId.collectAsState()
+    // Drafts: nothing is saved unless the user presses Next on the profile step ("Use default" discards them).
+    var nameDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    var avatarDraft by rememberSaveable { mutableIntStateOf(-1) }
     val netState by viewModel.netBirdState.collectAsState()
     val registered by viewModel.registered.collectAsState()
 
@@ -130,10 +141,16 @@ fun OnboardingScreen(
         Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             AnimatedContent(step, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "onboarding") { current ->
                 when (current) {
-                    0 -> Page(Icons.Rounded.Podcasts, R.string.ob_welcome_title, R.string.ob_welcome_body)
-                    1 -> PermissionPage()
-                    2 -> NetworkPage(viewModel, netState, registered, onStartService)
-                    else -> Page(Icons.Rounded.PersonAdd, R.string.ob_contact_title, R.string.ob_contact_body) {
+                    0 -> Page(R.string.ob_welcome_title, R.string.ob_welcome_body, { PhonesScene(LinkScene.OPEN) })
+                    1 -> ProfilePage(
+                        name = nameDraft ?: savedName,
+                        onName = { nameDraft = it.take(40) },
+                        avatar = if (avatarDraft >= 0) avatarDraft else savedAvatar,
+                        onAvatar = { avatarDraft = it }
+                    )
+                    2 -> PermissionPage()
+                    3 -> NetworkPage(viewModel, netState, registered, onStartService)
+                    else -> Page(R.string.ob_contact_title, R.string.ob_contact_body, { ScanScene() }) {
                         Button(onClick = onAddContact, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                             Text(stringResource(R.string.ob_contact_open))
                         }
@@ -147,8 +164,24 @@ fun OnboardingScreen(
                 TextButton(onClick = { step-- }) { Text(stringResource(R.string.back)) }
             }
             Spacer(Modifier.weight(1f))
+            if (step == 1) {
+                TextButton(onClick = {
+                    nameDraft = null
+                    avatarDraft = -1
+                    step++
+                }) { Text(stringResource(R.string.ob_use_default)) }
+            }
             if (step < STEPS - 1) {
-                Button(onClick = { step++ }, modifier = Modifier.height(48.dp)) { Text(stringResource(R.string.ob_next)) }
+                Button(
+                    onClick = {
+                        if (step == 1) {
+                            nameDraft?.trim()?.takeIf { it.isNotEmpty() && it != savedName }?.let(viewModel::setDeviceName)
+                            if (avatarDraft >= 0 && avatarDraft != savedAvatar) viewModel.setAvatar(avatarDraft)
+                        }
+                        step++
+                    },
+                    modifier = Modifier.height(48.dp)
+                ) { Text(stringResource(R.string.ob_next)) }
             } else {
                 Button(
                     onClick = {
@@ -163,16 +196,13 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun Page(icon: ImageVector, title: Int, body: Int, extra: @Composable () -> Unit = {}) {
+private fun Page(title: Int, body: Int, illustration: @Composable () -> Unit, extra: @Composable () -> Unit = {}) {
     Column(
-        Modifier.fillMaxWidth().padding(vertical = Spacing.xl),
+        Modifier.fillMaxWidth().padding(vertical = Spacing.lg),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.lg)
     ) {
-        Box(
-            Modifier.size(104.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(52.dp)) }
+        illustration()
         Text(stringResource(title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(
             stringResource(body),
@@ -194,7 +224,7 @@ private fun PermissionPage() {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         micOk = granted(context, Manifest.permission.RECORD_AUDIO)
     }
-    Page(Icons.Rounded.Mic, R.string.ob_perm_title, R.string.ob_perm_body) {
+    Page(R.string.ob_perm_title, R.string.ob_perm_body, { PermissionScene() }) {
         if (micOk) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.extra.success)
@@ -226,9 +256,17 @@ private fun NetworkPage(
     val needsKey = !viewModel.hasBuiltInKey && !registered
     val online = state as? NetBirdState.Online
     Page(
-        Icons.Rounded.Public,
         R.string.ob_net_title,
-        if (needsKey) R.string.ob_net_body_key else R.string.ob_net_body_builtin
+        if (needsKey) R.string.ob_net_body_key else R.string.ob_net_body_builtin,
+        {
+            PhonesScene(
+                when {
+                    online != null -> LinkScene.SECURE
+                    state is NetBirdState.Connecting -> LinkScene.CONNECTING
+                    else -> LinkScene.IDLE
+                }
+            )
+        }
     ) {
         if (needsKey && online == null) {
             OutlinedTextField(
@@ -264,5 +302,36 @@ private fun NetworkPage(
                 ) { Text(stringResource(R.string.ob_net_connect)) }
             }
         }
+    }
+}
+
+/** Name and avatar: a live preview on top, the name field, and the avatar grid. */
+@Composable
+private fun ProfilePage(name: String, onName: (String) -> Unit, avatar: Int, onAvatar: (Int) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = Spacing.md),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+    ) {
+        Box(
+            Modifier.size(104.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) { pro.devapp.walkietalkiek.ui.components.AvatarArt(avatar, 88.dp, Modifier.clip(CircleShape)) }
+        Text(stringResource(R.string.ob_profile_title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(
+            stringResource(R.string.ob_profile_body),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        OutlinedTextField(
+            value = name,
+            onValueChange = onName,
+            label = { Text(stringResource(R.string.ob_name_label)) },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        )
+        pro.devapp.walkietalkiek.ui.components.AvatarGrid(avatar, onAvatar)
     }
 }

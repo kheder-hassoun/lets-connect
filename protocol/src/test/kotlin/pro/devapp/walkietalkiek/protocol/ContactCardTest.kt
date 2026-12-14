@@ -38,3 +38,34 @@ class ContactCardTest {
         assertEquals("", parsed!!.name)
     }
 }
+
+class ContactRemovedCodecTest {
+    @Test
+    fun `contact removed survives a round trip`() {
+        val bytes = FrameCodec.encode(ControlMessage.ContactRemoved)
+        val decoded = FrameCodec.read(java.io.DataInputStream(java.io.ByteArrayInputStream(bytes)))
+        assertEquals(ControlMessage.ContactRemoved, decoded)
+    }
+}
+
+class ProfileCodecTest {
+    @Test
+    fun `profile avatar survives a round trip`() {
+        for (id in listOf(0, 3, 11, 65_535)) {
+            val bytes = FrameCodec.encode(ControlMessage.Profile(id))
+            val decoded = FrameCodec.read(java.io.DataInputStream(java.io.ByteArrayInputStream(bytes)))
+            assertEquals(id, (decoded as ControlMessage.Profile).avatarId)
+        }
+    }
+}
+
+class AvatarsTest {
+    @Test
+    fun `derived avatar is stable and in range`() {
+        val key = Identity.toHex(Identity.generate().publicKey)
+        assertEquals(Avatars.forKey(key), Avatars.forKey(key))
+        repeat(50) { assertEquals(true, Avatars.isValid(Avatars.forKey(Identity.toHex(Identity.generate().publicKey)))) }
+        assertEquals(false, Avatars.isValid(Avatars.COUNT))
+        assertEquals(false, Avatars.isValid(-1))
+    }
+}

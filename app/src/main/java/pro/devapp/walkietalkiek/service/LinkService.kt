@@ -18,6 +18,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collectLatest
+import pro.devapp.walkietalkiek.engine.LinkState
+import pro.devapp.walkietalkiek.protocol.FloorState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
@@ -29,9 +33,12 @@ import pro.devapp.walkietalkiek.netbird.NetBirdState
 import timber.log.Timber
 
 /**
- * Keeps the link online while the app is in the background: foreground service of type
- * microphone, a partial wake lock (sockets keep being serviced) and a Wi-Fi lock in
+ * Keeps the link online while the app is in the background: a foreground service, a partial wake lock (sockets keep being serviced) and a Wi-Fi lock in
  * low-latency mode (no power-save batching of incoming audio).
+ *
+ * The service is of type connectedDevice while idle or listening, so the system does not show
+ * the microphone as in use. It is promoted to connectedDevice|microphone only from the moment
+ * the user asks to talk until the burst ends (see [watchMicrophone]).
  */
 class LinkService : Service() {
 
@@ -43,6 +50,10 @@ class LinkService : Service() {
     private var notificationJob: Job? = null
     private var bringUpJob: Job? = null
     private var messagesJob: Job? = null
+    private var micJob: Job? = null
+
+    /** Whether the foreground type currently includes the microphone. */
+    private var micActive = false
 
     /** Which transport the running link uses: null = not running. */
     private var runningOnNetBird: Boolean? = null
@@ -59,17 +70,29 @@ class LinkService : Service() {
             shutdown()
             return START_NOT_STICKY
         }
+        val requestKey = intent?.getStringExtra(EXTRA_KEY)
+        if (requestKey != null &&
+            (intent.action == ACTION_ACCEPT_REQUEST || intent.action == ACTION_DECLINE_REQUEST)
+        ) {
+            // Buttons on the "wants to connect" notification. Requests only exist while the link is online.
+            if (!repository.online.value) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            if (intent.action == ACTION_ACCEPT_REQUEST) repository.acceptRequest(requestKey)
+            else repository.declineRequest(requestKey)
+            notifications.cancelRequest(requestKey)
+            return START_STICKY
+        }
         notifications.ensureChannel()
         try {
+            micActive = false
+            notifications.encrypted = repository.audioEncryptionEnabled.value
             ServiceCompat.startForeground(
                 this,
                 NotificationController.NOTIFICATION_ID,
                 notifications.build(repository.state.value, repository.peer.value),
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                } else {
-                    0
-                }
+                foregroundType(microphone = false)
             )
         } catch (e: Exception) {
             // E.g. restarted from the background on Android 14+, where a microphone
@@ -79,13 +102,19 @@ class LinkService : Service() {
             return START_NOT_STICKY
         }
         acquireLocks()
+        if (micJob == null) micJob = scope.launch { watchMicrophone() }
         bringUpJob?.cancel()
         bringUpJob = scope.launch { bringUp(force = intent?.action == ACTION_RESTART) }
         if (notificationJob == null) {
             notificationJob = scope.launch {
-                combine(repository.state, repository.peer) { state, peer -> state to peer }
+                combine(repository.state, repository.peer, repository.audioEncryptionEnabled) { state, peer, secure ->
+                    Triple(state, peer, secure)
+                }
                     .distinctUntilChanged()
-                    .collect { (state, peer) -> notifications.update(state, peer) }
+                    .collect { (state, peer, secure) ->
+                        notifications.encrypted = secure
+                        notifications.update(state, peer)
+                    }
             }
         }
         if (messagesJob == null) {
@@ -96,9 +125,61 @@ class LinkService : Service() {
                     }
                 }
                 launch { repository.chatVisible.collect { if (it) notifications.cancelMessage() } }
+                launch { repository.requestArrived.collect { notifications.notifyRequest(it) } }
+                launch {
+                    // Answered in the app: take the notification away too.
+                    var shown = emptySet<String>()
+                    repository.requests.collect { list ->
+                        val now = list.map { it.keyHex }.toSet()
+                        (shown - now).forEach(notifications::cancelRequest)
+                        shown = now
+                    }
+                }
             }
         }
         return START_STICKY
+    }
+
+    private fun foregroundType(microphone: Boolean): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0
+        val connected = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        return if (microphone) connected or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else connected
+    }
+
+    /**
+     * Adds the microphone type while we are asking for or holding the floor, and drops it again
+     * shortly after, so the microphone shows as in use only while audio is being sent.
+     */
+    private suspend fun watchMicrophone() {
+        repository.state
+            .map { state ->
+                when ((state as? LinkState.Connected)?.floor) {
+                    is FloorState.Requesting, is FloorState.Talking -> true
+                    else -> false
+                }
+            }
+            .distinctUntilChanged()
+            .collectLatest { wanted ->
+                // A short grace period avoids flapping on quick taps and lets the last frames go out.
+                if (!wanted) delay(MIC_RELEASE_DELAY_MS)
+                setMicrophoneType(wanted)
+            }
+    }
+
+    private fun setMicrophoneType(active: Boolean) {
+        if (active == micActive) return
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NotificationController.NOTIFICATION_ID,
+                notifications.build(repository.state.value, repository.peer.value),
+                foregroundType(active)
+            )
+            micActive = active
+        } catch (e: Exception) {
+            // E.g. the system refuses the microphone type while the app is not visible.
+            Timber.w(e, "LinkService: cannot change foreground type (microphone=%s)", active)
+        }
     }
 
     /**
@@ -185,7 +266,11 @@ class LinkService : Service() {
     companion object {
         private const val ACTION_START = "pro.devapp.walkietalkiek.action.START"
         const val ACTION_STOP = "pro.devapp.walkietalkiek.action.STOP"
+        const val ACTION_ACCEPT_REQUEST = "pro.devapp.walkietalkiek.action.ACCEPT_REQUEST"
+        const val ACTION_DECLINE_REQUEST = "pro.devapp.walkietalkiek.action.DECLINE_REQUEST"
+        const val EXTRA_KEY = "key"
         private const val ACTION_RESTART = "pro.devapp.walkietalkiek.action.RESTART"
+        private const val MIC_RELEASE_DELAY_MS = 500L
         private val RETRY_DELAYS_MS = longArrayOf(5_000, 10_000, 20_000, 30_000)
 
         /** Tears the link down and brings it up again, e.g. after the transport setting changed. */

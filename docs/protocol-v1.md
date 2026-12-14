@@ -78,9 +78,26 @@ later minor revisions).
 | 0x23 | FLOOR_RELEASE | `u32 burstId` |
 | 0x30 | TEXT | `i64 messageId, i64 sentAtEpochMs, str text` |
 | 0x31 | TEXT_ACK | `i64 messageId` |
+| 0x32 | TEXT_READ | `i64 messageId` |
+| 0x33 | CONTACT_REMOVED | (empty). The sender removed the receiver from its contacts; the receiver removes the sender too. Sent just before GOODBYE, only on an authenticated session |
+| 0x40 | PROFILE | `u16 avatarId`. Which built-in avatar the sender uses. Sent right after connecting and whenever it changes |
 
 GOODBYE reasons: `0 NORMAL, 1 VERSION_MISMATCH, 2 AUTH_FAILED, 3 UNTRUSTED_PEER, 4 DUPLICATE_CONNECTION, 5 PROTOCOL_ERROR, 6 SHUTDOWN`.
 FLOOR_DENY reasons: `1 BUSY, 2 COLLISION_LOST, 3 NOT_CONNECTED`.
+
+### Avatars
+
+The app ships a set of drawn avatars (12 in this version). After connecting, each side sends PROFILE with the index of
+the one it uses, and the other phone remembers it per contact. Only a number travels; the picture is drawn locally.
+A phone that has not chosen one uses an avatar derived from its identity key, and an index this version does not know
+is replaced by the one derived from the contact's key, so new avatars can be added later without breaking older phones.
+
+### Connection requests
+
+An unknown device that completes the handshake (so its key is proven) is answered with
+`GOODBYE(UNTRUSTED_PEER)` as before, but the receiving app is told who it was (key, name, address).
+The user may accept: the device is then pinned as a contact, and its next connection attempt succeeds.
+Nothing is kept in the protocol; a declined device is simply ignored for ten minutes.
 
 ## 5. Handshake
 

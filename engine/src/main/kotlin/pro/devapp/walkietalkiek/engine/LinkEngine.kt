@@ -114,6 +114,23 @@ class LinkEngine(
     }
 
     /** Sets (or clears) the peer to talk to. Dropping or changing it closes a mismatched session. */
+    /**
+     * Removes the current contact: tells it (if connected) that we removed it, then switches to [next].
+     * The message is queued ahead of the disconnect, so the other phone can drop us as well.
+     */
+    fun removePeer(removedKey: ByteArray?, next: PeerConfig?) {
+        run?.post(Cmd.NotifyRemoved(removedKey))
+        setPeer(next)
+    }
+
+    @Volatile private var avatarId: Int = 0
+
+    /** Which built-in avatar we use; the connected contact is told right away, others on connect. */
+    fun setAvatar(id: Int) {
+        avatarId = id.coerceIn(0, 0xFFFF)
+        run?.post(Cmd.ProfileChanged)
+    }
+
     fun setPeer(config: PeerConfig?) {
         peerConfig = config
         run?.post(Cmd.ConfigChanged)
@@ -203,6 +220,8 @@ class LinkEngine(
         class DialStatus(val state: LinkState?) : Cmd
         class SendText(val id: Long, val text: String) : Cmd
         class SendRead(val id: Long) : Cmd
+        class NotifyRemoved(val removedKey: ByteArray?) : Cmd
+        data object ProfileChanged : Cmd
         data object Press : Cmd
         data object Release : Cmd
         data object Tick : Cmd
@@ -308,6 +327,12 @@ class LinkEngine(
                     ControlMessage.Text(cmd.id, System.currentTimeMillis(), cmd.text)
                 )
                 is Cmd.SendRead -> session?.conn?.send(ControlMessage.TextRead(cmd.id))
+                Cmd.ProfileChanged -> session?.let(::sendProfile)
+                is Cmd.NotifyRemoved -> session?.let { s ->
+                    if (cmd.removedKey != null && s.peer.identityKey.contentEquals(cmd.removedKey)) {
+                        s.conn.send(ControlMessage.ContactRemoved) // queued before the GOODBYE that follows
+                    }
+                }
                 Cmd.Press -> {
                     val s = session
                     if (s == null) {
@@ -409,6 +434,7 @@ class LinkEngine(
             conn.start(clock) { c, message -> post(Cmd.Frame(c, message)) }
             scope.launch { post(Cmd.Closed(conn, conn.closed.await())) }
             sendPing(s)
+            sendProfile(s)
             updateDialer()
             log("connected to $peer (dialed=${conn.dialedByLocal}, v${conn.handshake.version})")
         }
@@ -440,6 +466,8 @@ class LinkEngine(
                 }
                 is ControlMessage.TextAck -> _events.tryEmit(LinkEvent.TextDelivered(message.messageId))
                 is ControlMessage.TextRead -> _events.tryEmit(LinkEvent.TextRead(message.messageId))
+                ControlMessage.ContactRemoved -> _events.tryEmit(LinkEvent.RemovedByPeer(s.peer))
+                is ControlMessage.Profile -> _events.tryEmit(LinkEvent.PeerAvatar(s.peer, message.avatarId))
                 is ControlMessage.Goodbye -> log("peer goodbye: ${message.reason} ${message.detail}")
                 is ControlMessage.FloorRequest,
                 is ControlMessage.FloorGrant,
@@ -482,6 +510,10 @@ class LinkEngine(
                 closeSession(s, "peer timed out")
                 s.conn.close(GoodbyeReason.NORMAL, "idle timeout")
             }
+        }
+
+        private fun sendProfile(s: Session) {
+            s.conn.send(ControlMessage.Profile(avatarId))
         }
 
         private fun sendPing(s: Session) {
@@ -561,10 +593,12 @@ class LinkEngine(
             } catch (e: Exception) {
                 runCatching { socket.close() }
                 if (e is HandshakeException && e.reason == GoodbyeReason.UNTRUSTED_PEER) {
-                    val event = if (e.remote) {
-                        LinkEvent.RejectedByPeer(remoteHost, e.message ?: "untrusted")
-                    } else {
-                        LinkEvent.PeerRejected(remoteHost, e.message ?: "untrusted")
+                    val event = when {
+                        e.remote -> LinkEvent.RejectedByPeer(remoteHost, e.message ?: "untrusted")
+                        // An unknown device that dialled us and proved its key: let the user decide.
+                        !dialedByLocal && e.peerKey != null ->
+                            LinkEvent.ConnectionRequest(PeerInfo(e.peerKey, e.peerName.orEmpty(), remoteHost))
+                        else -> LinkEvent.PeerRejected(remoteHost, e.message ?: "untrusted")
                     }
                     _events.tryEmit(event)
                 }

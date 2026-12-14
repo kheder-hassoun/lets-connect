@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
@@ -48,7 +49,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Podcasts
 import pro.devapp.walkietalkiek.ui.contacts.ContactsScreen
+import pro.devapp.walkietalkiek.ui.contacts.MyCodeScreen
 import pro.devapp.walkietalkiek.ui.components.PeerAvatar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -122,8 +125,10 @@ fun AppRoot(viewModel: MainViewModel = koinViewModel()) {
     // Keeps the app's own resources (notifications) in sync with the chosen language.
     LaunchedEffect(settings.appLanguage) { AppLocaleManager.applyLanguage(baseContext, settings.appLanguage) }
 
+    val avatars by viewModel.avatars.collectAsState(pro.devapp.walkietalkiek.ui.components.AvatarChoices())
     AppEnvironment(settings) { darkTheme ->
         SystemBars(darkTheme)
+        CompositionLocalProvider(pro.devapp.walkietalkiek.ui.components.LocalAvatars provides avatars) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             val micGranted = rememberMicPermission()
             val onboardingDone by viewModel.onboardingDone.collectAsState()
@@ -132,21 +137,30 @@ fun AppRoot(viewModel: MainViewModel = koinViewModel()) {
             Box(Modifier.fillMaxSize()) {
                 when {
                     // First run: a guided setup (it asks for the permissions itself).
-                    !onboardingDone -> OnboardingScreen(
-                        onStartService = { LinkService.start(context) },
-                        onAddContact = { adding = true },
-                        onFinish = { micGranted.value = hasMic(context) }
-                    )
-                    !micGranted.value -> PermissionScreen(onGranted = { micGranted.value = true })
+                    // These full-screen pages sit outside the Scaffold, so they keep clear of the
+                    // status bar, camera cutout and the navigation buttons themselves.
+                    !onboardingDone -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        OnboardingScreen(
+                            onStartService = { LinkService.start(context) },
+                            onAddContact = { adding = true },
+                            onFinish = { micGranted.value = hasMic(context) }
+                        )
+                    }
+                    !micGranted.value -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        PermissionScreen(onGranted = { micGranted.value = true })
+                    }
                     else -> LinkedApp(viewModel, onAddContact = { adding = true })
                 }
                 if (adding) {
                     BackHandler { adding = false }
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        WithBackBar(onBack = { adding = false }) { AddContactScreen(onDone = { adding = false }) }
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                            WithBackBar(onBack = { adding = false }) { AddContactScreen(onDone = { adding = false }) }
+                        }
                     }
                 }
             }
+        }
         }
     }
 }
@@ -226,6 +240,35 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
     }
 
     val unread by viewModel.unread.collectAsState()
+    val requests by viewModel.requests.collectAsState()
+    val savedContacts by viewModel.contacts.collectAsState()
+    requests.firstOrNull()?.let { request ->
+        val name = request.name.ifBlank { request.address }
+        val known = savedContacts.any { it.keyHex == request.keyHex }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { viewModel.declineRequest(request.keyHex) },
+            icon = { Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text(stringResource(R.string.request_title, name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(if (known) R.string.request_known else R.string.request_body_long_plain))
+                    pro.devapp.walkietalkiek.ui.components.LtrText(
+                        request.fingerprint,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.acceptRequest(request.keyHex) }) { Text(stringResource(R.string.request_accept)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { viewModel.declineRequest(request.keyHex) }) {
+                    Text(stringResource(R.string.request_decline))
+                }
+            }
+        )
+    }
     var tab by rememberSaveable { mutableStateOf(Tab.TALK) }
     LaunchedEffect(Unit) { pro.devapp.walkietalkiek.MainActivity.openChat.collect { tab = Tab.CHAT } }
     var overlay by rememberSaveable { mutableStateOf<String?>(null) } // "about" | "settings"
@@ -244,7 +287,7 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
                         BarItem(Icons.AutoMirrored.Rounded.Chat, stringResource(R.string.tab_chat), tab == Tab.CHAT, unread) { tab = Tab.CHAT },
                         BarItem(Icons.Rounded.History, stringResource(R.string.tab_history), tab == Tab.HISTORY) { tab = Tab.HISTORY }
                     ),
-                    center = BarItem(Icons.Rounded.Mic, stringResource(R.string.tab_talk), tab == Tab.TALK) { tab = Tab.TALK },
+                    center = BarItem(Icons.Rounded.Podcasts, stringResource(R.string.tab_talk), tab == Tab.TALK) { tab = Tab.TALK },
                     end = listOf(
                         BarItem(Icons.Rounded.Group, stringResource(R.string.tab_contacts), tab == Tab.CONTACTS) { tab = Tab.CONTACTS },
                         BarItem(Icons.Rounded.Settings, stringResource(R.string.tab_settings), tab == Tab.SETTINGS) { tab = Tab.SETTINGS }
@@ -290,19 +333,21 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
                 overlay == "about" -> "about"
                 overlay == "settings" -> "settings"
                 overlay == "profile" -> "profile"
+                overlay == "mycode" -> "mycode"
                 else -> tab.name
             }
             AnimatedContent(targetState = screen, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { current ->
                 when (current) {
                     "about" -> WithBackBar(onBack = { overlay = null }) { AboutContent() }
-                    "profile" -> WithBackBar(onBack = { overlay = null }) { ProfileScreen() }
+                    "profile" -> WithBackBar(onBack = { overlay = null }) { ProfileScreen(onShowMyCode = { overlay = "mycode" }) }
+                    "mycode" -> WithBackBar(onBack = { overlay = null }) { MyCodeScreen() }
                     "settings" -> WithBackBar(onBack = { overlay = null }) {
                         SettingsScreen(onOpenAbout = { overlay = "about" })
                     }
                     Tab.TALK.name -> TalkScreen(onOnlineChange = setOnline, onAddContact = onAddContact)
                     Tab.CHAT.name -> ChatScreen()
                     Tab.HISTORY.name -> HistoryScreen()
-                    Tab.CONTACTS.name -> ContactsScreen(onAddContact = onAddContact)
+                    Tab.CONTACTS.name -> ContactsScreen(onAddContact = onAddContact, onShowMyCode = { overlay = "mycode" })
                     else -> SettingsScreen(onOpenAbout = { overlay = "about" })
                 }
             }
@@ -332,7 +377,7 @@ private fun AppTopBar(title: String, deviceName: String, onProfile: () -> Unit) 
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClickLabel = stringResource(R.string.profile_open), onClick = onProfile),
             contentAlignment = Alignment.Center
-        ) { PeerAvatar(deviceName, size = 36) }
+        ) { PeerAvatar(deviceName, size = 36, keyHex = pro.devapp.walkietalkiek.ui.components.ME_KEY) }
     }
 }
 
@@ -359,6 +404,7 @@ private fun noticeText(context: Context, notice: LinkNotice, port: Int): String 
     is LinkNotice.Paired -> context.getString(R.string.notice_paired, notice.name)
     is LinkNotice.RejectedPeer -> context.getString(R.string.notice_rejected_peer, notice.address)
     LinkNotice.RejectedByPeer -> context.getString(R.string.notice_rejected_by_peer)
+    is LinkNotice.RemovedByPeer -> context.getString(R.string.notice_removed_by_peer, notice.name)
     LinkNotice.PortInUse -> context.getString(R.string.notice_port_in_use, port)
     LinkNotice.NotConnected -> context.getString(R.string.notice_not_connected)
 }

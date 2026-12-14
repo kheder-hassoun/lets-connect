@@ -133,7 +133,7 @@ fun ChatContent(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.screen, vertical = Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PeerAvatar(peerName, size = 40)
+            PeerAvatar(peerName, size = 40, keyHex = peer?.keyHex)
             Spacer(Modifier.width(Spacing.md))
             Text(
                 peerName,

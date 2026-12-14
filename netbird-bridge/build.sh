@@ -14,12 +14,14 @@ TARGETS="${TARGETS:-android/arm64}"
 
 mkdir -p out
 # Same linker flags as NetBird's own Android build; max-page-size=16384 = Android 15+ 16 KB pages.
+# -s -w strips the symbol table and debug info (about 15 MB smaller); -trimpath drops build paths.
 CGO_ENABLED=0 gomobile bind \
   -androidapi 26 \
   -target="$TARGETS" \
   -o out/nbbridge.aar \
   -javapkg=io.nbbridge \
-  -ldflags="-linkmode=external -extldflags=-Wl,-z,max-page-size=16384 -checklinkname=0" \
+  -trimpath \
+  -ldflags="-s -w -linkmode=external -extldflags=-Wl,-z,max-page-size=16384 -checklinkname=0" \
   ./nbbridge
 
 mkdir -p ../app/libs

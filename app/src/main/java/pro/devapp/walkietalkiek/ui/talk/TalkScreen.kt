@@ -35,6 +35,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -267,8 +269,6 @@ fun TalkContent(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight
-        val buttonSize = if (landscape) minOf(maxHeight * 0.92f, maxWidth * 0.42f, 320.dp)
-        else minOf(maxWidth * 0.92f, maxHeight * 0.52f, 360.dp)
 
         val lastLatency = latency.lastOrNull { it != null }
         val header: @Composable (Modifier) -> Unit = { m ->
@@ -288,17 +288,19 @@ fun TalkContent(
                         modifier = Modifier.fillMaxWidth().height(56.dp)
                     )
                 },
-                details = listOfNotNull(
-                    if (connected != null && lastLatency != null) Detail(
+                // Always present (with a dash when unknown) so the panel never changes height.
+                details = listOf(
+                    Detail(
                         stringResource(R.string.talk_detail_latency),
-                        "\u2066$lastLatency ms\u2069",
+                        if (connected != null && lastLatency != null) "\u2066$lastLatency ms\u2069" else "\u2014",
                         // Under 500 ms is fine for push-to-talk, up to a second is noticeable, beyond that it hurts.
                         when {
+                            connected == null || lastLatency == null -> null
                             lastLatency < 500 -> MaterialTheme.extra.success
                             lastLatency <= 1000 -> MaterialTheme.extra.warning
                             else -> MaterialTheme.colorScheme.error
                         }
-                    ) else null
+                    )
                 ),
                 tone = when (graphMode) {
                     GraphMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -310,7 +312,7 @@ fun TalkContent(
                 security = audioSecurity
             )
         }
-        val ptt: @Composable () -> Unit = {
+        val ptt: @Composable (Dp) -> Unit = { buttonSize ->
             PttButton(
                 visual = visual,
                 talkProgress = if (maxTalkMs > 0) elapsedMs / maxTalkMs.toFloat() else 0f,
@@ -343,7 +345,10 @@ fun TalkContent(
                     header(Modifier.fillMaxWidth())
                     AudioOutputToggle(speaker, onSpeaker)
                 }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { ptt() }
+                // Sized from the space it really has, so it can never reach into the panel.
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    ptt(minOf(maxWidth * 0.92f, maxHeight * 0.92f, 320.dp))
+                }
             }
         } else {
             Column(
@@ -351,7 +356,11 @@ fun TalkContent(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 header(Modifier.fillMaxWidth())
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { ptt() }
+                // The button takes what is left under the panel (not a share of the whole screen), so a
+                // taller or shorter panel, or a small phone, can never push it into the panel.
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = Spacing.sm), contentAlignment = Alignment.Center) {
+                    ptt(minOf(maxWidth * 0.92f, maxHeight * 0.92f, 360.dp))
+                }
                 AudioOutputToggle(speaker, onSpeaker)
                 Spacer(Modifier.height(Spacing.sm))
             }
@@ -417,22 +426,28 @@ private fun StatusHeader(
                 GlowSwitch(checked = online)
             }
             ContactRow(contacts, statusText, color)
-            graph()
-            if (security == AudioSecurity.MISMATCH) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f), MaterialTheme.shapes.medium)
-                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.LockOpen, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(Spacing.sm))
-                    Text(
-                        stringResource(R.string.talk_enc_mismatch),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
+            // Fixed-height slot: the warning takes the graph's place, so the panel never grows.
+            Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+                if (security == AudioSecurity.MISMATCH) {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f), MaterialTheme.shapes.medium)
+                            .padding(horizontal = Spacing.md),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.LockOpen, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(Spacing.sm))
+                        Text(
+                            stringResource(R.string.talk_enc_mismatch),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 3,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    graph()
                 }
             }
             if (details.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {

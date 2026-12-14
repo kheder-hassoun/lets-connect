@@ -70,6 +70,18 @@ sealed class ControlMessage(val type: Int) {
     /** The user has seen the message (the chat was open). Older peers ignore this type. */
     data class TextRead(val messageId: Long) : ControlMessage(TYPE_TEXT_READ)
 
+    /**
+     * Tells the other phone which built-in avatar the sender uses. Sent right after connecting and
+     * whenever the choice changes. The avatars are drawn by the app, so only the number travels.
+     */
+    class Profile(val avatarId: Int) : ControlMessage(TYPE_PROFILE)
+
+    /**
+     * The sender removed the receiver from its contacts. The receiver drops the sender too, so it
+     * stops dialling. Only ever sent over an authenticated session. Older peers ignore it.
+     */
+    data object ContactRemoved : ControlMessage(TYPE_CONTACT_REMOVED)
+
     /** A type this build does not know. Receivers ignore it. */
     class Unknown(type: Int, val payload: ByteArray) : ControlMessage(type)
 
@@ -87,5 +99,7 @@ sealed class ControlMessage(val type: Int) {
         const val TYPE_TEXT = 0x30
         const val TYPE_TEXT_ACK = 0x31
         const val TYPE_TEXT_READ = 0x32
+        const val TYPE_CONTACT_REMOVED = 0x33
+        const val TYPE_PROFILE = 0x40
     }
 }

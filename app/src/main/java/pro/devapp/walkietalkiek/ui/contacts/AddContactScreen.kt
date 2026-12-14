@@ -40,7 +40,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,11 +123,6 @@ fun AddContactScreen(onDone: () -> Unit, viewModel: AddContactViewModel = koinVi
     // A contact appeared (we added it, or the other phone scanned our code): done.
     LaunchedEffect(contacts) {
         if (contacts.any { it.id !in initialIds }) onDone()
-    }
-    // Only while our code is on screen do we let a not-yet-known device in.
-    DisposableEffect(mode) {
-        viewModel.setPairingMode(mode == Mode.MY_CODE)
-        onDispose { viewModel.setPairingMode(false) }
     }
 
     fun handle(text: String?) {
@@ -240,7 +234,7 @@ private fun ScanPanel(onCode: (String) -> Unit, onImage: (android.net.Uri) -> Un
 }
 
 @Composable
-private fun MyCodePanel(address: String?, viewModel: AddContactViewModel) {
+internal fun MyCodePanel(address: String?, viewModel: AddContactViewModel) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         if (address == null) {
             Text(

@@ -38,6 +38,7 @@ android {
 buildTypes {
     release {
         isMinifyEnabled = true
+        isShrinkResources = true
         signingConfig = signingConfigs.getByName("debug")
         proguardFiles(
             getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -64,9 +65,14 @@ buildTypes {
         }
     }
     packaging {
+        // Store native libraries compressed inside the APK (the 39 MB NetBird library shrinks to ~13 MB).
+        // Android unpacks them at install time, so the installed app is as big as before, the download is not.
+        jniLibs { useLegacyPackaging = true }
         resources {
             // Multi-release jar metadata (BouncyCastle, JSpecify) that Android never reads.
             excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/versions/**/module-info.class")
+            // BouncyCastle post-quantum tables and certificate-path messages: we use neither.
+            excludes += setOf("org/bouncycastle/pqc/crypto/picnic/**", "org/bouncycastle/x509/CertPathReviewerMessages*.properties")
         }
     }
 }

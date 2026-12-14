@@ -138,7 +138,7 @@ class LinkEngineTest {
         a.start()
         a.setPeer(peerOf(b))
 
-        awaitCondition { eventsB.any { it is LinkEvent.PeerRejected } }
+        awaitCondition { eventsB.any { it is LinkEvent.ConnectionRequest } }
         awaitCondition { eventsA.any { it is LinkEvent.RejectedByPeer } }
         Thread.sleep(300)
         assertTrue("A must never think it is connected", eventsA.none { it is LinkEvent.PeerTrusted })
@@ -159,7 +159,7 @@ class LinkEngineTest {
         a.setPeer(peerOf(b))
 
         // Not in pairing mode: refused, as before.
-        awaitCondition { eventsB.any { it is LinkEvent.PeerRejected } }
+        awaitCondition { eventsB.any { it is LinkEvent.ConnectionRequest } }
         assertTrue(b.state.value !is LinkState.Connected)
 
         // The add-contact screen opens: pairing mode admits A and B reports it as a new contact.
@@ -167,6 +167,76 @@ class LinkEngineTest {
         awaitState(b) { it is LinkState.Connected }
         awaitCondition { eventsB.any { it is LinkEvent.PeerTrusted } }
         assertTrue((b.state.value as LinkState.Connected).peer.keyHex == Identity.toHex(aId.publicKey))
+    }
+
+    @Test
+    fun `an unknown device that dials is reported as a connection request with its identity`() {
+        val aId = Identity.generate()
+        val a = engine(identity = aId, name = "Ahmad")
+        val b = engine(name = "B")
+        val eventsB = recordEvents(b)
+        b.start()
+        a.start()
+        a.setPeer(peerOf(b))
+
+        awaitCondition { eventsB.any { it is LinkEvent.ConnectionRequest } }
+        val request = eventsB.filterIsInstance<LinkEvent.ConnectionRequest>().first().peer
+        assertEquals("Ahmad", request.displayName)
+        assertEquals(Identity.toHex(aId.publicKey), request.keyHex)
+        assertTrue(b.state.value !is LinkState.Connected)
+    }
+
+    @Test
+    fun `accepting a request lets the device connect on its next attempt`() {
+        val aId = Identity.generate()
+        val a = engine(identity = aId, name = "A")
+        val b = engine(name = "B")
+        val eventsB = recordEvents(b)
+        b.start()
+        a.start()
+        a.setPeer(peerOf(b))
+        awaitCondition { eventsB.any { it is LinkEvent.ConnectionRequest } }
+
+        // The user on B taps Accept: A's key is pinned as B's contact.
+        b.setPeer(PeerConfig(host = "127.0.0.1", port = a.boundTcpPort, pinnedKey = aId.publicKey))
+
+        awaitState(b, timeoutMs = 10_000) { it is LinkState.Connected }
+        awaitState(a, timeoutMs = 10_000) { it is LinkState.Connected }
+    }
+
+    @Test
+    fun `removing a contact tells the other phone before disconnecting`() {
+        val (a, b, _) = connectedPair()
+        val eventsB = recordEvents(b)
+        val bKey = (a.state.value as LinkState.Connected).peer.identityKey
+
+        a.removePeer(bKey, null)
+
+        awaitCondition { eventsB.any { it is LinkEvent.RemovedByPeer } }
+        awaitState(a) { it !is LinkState.Connected }
+    }
+
+    @Test
+    fun `the chosen avatar is announced on connect`() {
+        val a = engine(name = "A")
+        val b = engine(name = "B")
+        a.setAvatar(7)
+        val eventsB = recordEvents(b)
+        b.setAcceptNewPeers(true)
+        b.start()
+        a.start()
+        a.setPeer(peerOf(b))
+
+        awaitCondition { eventsB.any { it is LinkEvent.PeerAvatar } }
+        assertEquals(7, eventsB.filterIsInstance<LinkEvent.PeerAvatar>().first().avatarId)
+    }
+
+    @Test
+    fun `changing the avatar while connected tells the contact`() {
+        val (a, b, _) = connectedPair()
+        val eventsB = recordEvents(b)
+        a.setAvatar(5)
+        awaitCondition { eventsB.any { it is LinkEvent.PeerAvatar && it.avatarId == 5 } }
     }
 
     @Test

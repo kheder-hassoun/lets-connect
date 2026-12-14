@@ -22,6 +22,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,11 +63,11 @@ class ContactsViewModel(private val repository: LinkRepository) : ViewModel() {
 }
 
 @Composable
-fun ContactsScreen(onAddContact: () -> Unit, viewModel: ContactsViewModel = koinViewModel()) {
+fun ContactsScreen(onAddContact: () -> Unit, onShowMyCode: () -> Unit, viewModel: ContactsViewModel = koinViewModel()) {
     val contacts by viewModel.contacts.collectAsState()
     val selected by viewModel.selected.collectAsState()
     val state by viewModel.state.collectAsState()
-    ContactsContent(contacts, selected?.id, state, viewModel::select, viewModel::remove, onAddContact)
+    ContactsContent(contacts, selected?.id, state, viewModel::select, viewModel::remove, onAddContact, onShowMyCode)
 }
 
 /** Everyone you can talk to. Tap one to talk to them. Stateless for previews and screenshot tests. */
@@ -76,16 +78,17 @@ fun ContactsContent(
     state: LinkState,
     onSelect: (String) -> Unit,
     onRemove: (String) -> Unit,
-    onAdd: () -> Unit
+    onAdd: () -> Unit,
+    onMyCode: () -> Unit = {}
 ) {
     var confirmRemove by remember { mutableStateOf<SavedPeer?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
+        Column(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.screen, vertical = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            Column(Modifier.weight(1f)) {
+            Column {
                 Text(stringResource(R.string.contacts_title), style = MaterialTheme.typography.headlineMedium)
                 Text(
                     stringResource(R.string.contacts_subtitle),
@@ -93,10 +96,17 @@ fun ContactsContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Button(onClick = onAdd, modifier = Modifier.height(44.dp)) {
-                Icon(Icons.Rounded.PersonAdd, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(Spacing.sm))
-                Text(stringResource(R.string.contact_add), maxLines = 1)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                OutlinedButton(onClick = onMyCode, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Icon(Icons.Rounded.QrCode2, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(stringResource(R.string.contacts_my_code), maxLines = 1)
+                }
+                Button(onClick = onAdd, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Icon(Icons.Rounded.PersonAdd, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(stringResource(R.string.contact_add), maxLines = 1)
+                }
             }
         }
 
@@ -177,7 +187,7 @@ private fun ContactCardRow(
         modifier = Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = onClick)
     ) {
         Row(Modifier.padding(Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
-            PeerAvatar(name, size = 52)
+            PeerAvatar(name, size = 52, keyHex = contact.keyHex)
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1)

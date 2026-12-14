@@ -26,6 +26,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.border
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +83,8 @@ class ProfileViewModel(private val repository: LinkRepository, private val netBi
     val talks = repository.history.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     val messages = repository.messages.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     val viaNetBird get() = netBird.useBuiltIn.value
+    val avatarId = repository.myAvatarId
+    fun setAvatar(id: Int) = repository.setMyAvatar(id)
 
     private val _addresses = MutableStateFlow<List<LocalAddress>>(emptyList())
     val addresses = _addresses.asStateFlow()
@@ -96,13 +107,14 @@ class ProfileViewModel(private val repository: LinkRepository, private val netBi
 }
 
 @Composable
-fun ProfileScreen(viewModel: ProfileViewModel = koinViewModel()) {
+fun ProfileScreen(onShowMyCode: () -> Unit = {}, viewModel: ProfileViewModel = koinViewModel()) {
     val name by viewModel.deviceName.collectAsState()
     val addresses by viewModel.addresses.collectAsState()
     val state by viewModel.state.collectAsState()
     val peer by viewModel.peer.collectAsState()
     val talks by viewModel.talks.collectAsState()
     val messages by viewModel.messages.collectAsState()
+    val avatarId by viewModel.avatarId.collectAsState()
     ProfileContent(
         deviceName = name,
         fingerprint = viewModel.fingerprint,
@@ -112,7 +124,10 @@ fun ProfileScreen(viewModel: ProfileViewModel = koinViewModel()) {
         talks = talks,
         messages = messages,
         viaNetBird = viewModel.viaNetBird,
-        onRename = viewModel::setDeviceName
+        onRename = viewModel::setDeviceName,
+        onShowMyCode = onShowMyCode,
+        avatarId = avatarId,
+        onAvatarPick = viewModel::setAvatar
     )
 }
 
@@ -127,8 +142,12 @@ fun ProfileContent(
     talks: Int,
     messages: Int,
     viaNetBird: Boolean,
-    onRename: (String) -> Unit
+    onRename: (String) -> Unit,
+    onShowMyCode: () -> Unit = {},
+    avatarId: Int = 0,
+    onAvatarPick: (Int) -> Unit = {}
 ) {
+    var pickAvatar by rememberSaveable { mutableStateOf(false) }
     var editName by rememberSaveable { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val connected = state is LinkState.Connected
@@ -163,9 +182,22 @@ fun ProfileContent(
                     .size(112.dp)
                     .shadow(18.dp, CircleShape, ambientColor = scheme.primary, spotColor = scheme.primary)
                     .background(scheme.background, CircleShape)
-                    .padding(5.dp),
+                    .padding(5.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.avatar_change)) { pickAvatar = true },
                 contentAlignment = Alignment.Center
-            ) { PeerAvatar(deviceName, size = 102) }
+            ) {
+                PeerAvatar(deviceName, size = 102, keyHex = pro.devapp.walkietalkiek.ui.components.ME_KEY)
+                // Pencil badge: says "tap to change".
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(32.dp)
+                        .background(scheme.primary, CircleShape)
+                        .padding(6.dp),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Outlined.Edit, null, tint = Color.White) }
+            }
         }
 
         Spacer(Modifier.height(Spacing.md))
@@ -202,6 +234,29 @@ fun ProfileContent(
             )
         }
 
+        Spacer(Modifier.height(Spacing.lg))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .background(scheme.primary.copy(alpha = 0.14f))
+                .clickable(role = Role.Button, onClick = onShowMyCode)
+                .padding(Spacing.lg),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.QrCode2, null, tint = scheme.primary, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.profile_my_code), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.profile_my_code_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = scheme.onSurfaceVariant)
+        }
+
         Spacer(Modifier.height(Spacing.xl))
         Section(stringResource(R.string.profile_section_device)) {
             CopyableValue(stringResource(R.string.pair_fingerprint), fingerprint)
@@ -226,7 +281,7 @@ fun ProfileContent(
             Spacer(Modifier.height(Spacing.lg))
             Section(stringResource(R.string.profile_section_paired)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                    PeerAvatar(peer.name ?: peer.host, size = 44)
+                    PeerAvatar(peer.name ?: peer.host, size = 44, keyHex = peer.keyHex)
                     Spacer(Modifier.width(Spacing.md))
                     Column {
                         Text(peer.name ?: peer.host, style = MaterialTheme.typography.titleMedium)
@@ -236,6 +291,17 @@ fun ProfileContent(
                 peer.fingerprint?.let { CopyableValue(stringResource(R.string.pair_fingerprint), it) }
             }
         }
+    }
+
+    if (pickAvatar) {
+        AvatarPickerDialog(
+            selected = avatarId,
+            onPick = {
+                onAvatarPick(it)
+                pickAvatar = false
+            },
+            onDismiss = { pickAvatar = false }
+        )
     }
 
     if (editName) {
@@ -295,4 +361,18 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) { content() }
         }
     }
+}
+
+/** The built-in avatars in a grid; tap one to use it. Contacts see the same picture on their phone. */
+@Composable
+private fun AvatarPickerDialog(selected: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.avatar_choose)) },
+        text = {
+            pro.devapp.walkietalkiek.ui.components.AvatarGrid(selected, onPick)
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
 }

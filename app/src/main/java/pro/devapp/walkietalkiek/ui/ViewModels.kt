@@ -14,6 +14,13 @@ class MainViewModel(
     val online = repository.online
     val peer = repository.peer
     val deviceName = repository.deviceName
+    val requests = repository.requests
+    val avatars = kotlinx.coroutines.flow.combine(repository.myAvatarId, repository.contactAvatars) { me, contacts ->
+        pro.devapp.walkietalkiek.ui.components.AvatarChoices(me, contacts)
+    }
+    val contacts = repository.contacts
+    fun acceptRequest(key: String) = repository.acceptRequest(key)
+    fun declineRequest(key: String) = repository.declineRequest(key)
     val notices = repository.notices
     val unread = repository.unreadCount
     val onboardingDone = repository.onboardingDone

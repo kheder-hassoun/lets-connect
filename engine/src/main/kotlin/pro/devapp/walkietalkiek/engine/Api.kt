@@ -85,6 +85,15 @@ sealed interface LinkEvent {
     data class FloorFailed(val reason: FloorFailure) : LinkEvent
     /** A peer key was pinned (trust on first use). The app should persist it. */
     data class PeerTrusted(val peer: PeerInfo) : LinkEvent
+    /**
+     * An unknown device proved its identity and tried to connect. We refused it for now; the app can
+     * offer to add it as a contact, after which its next attempt succeeds.
+     */
+    data class ConnectionRequest(val peer: PeerInfo) : LinkEvent
+    /** The connected contact told us which built-in avatar it uses. */
+    data class PeerAvatar(val peer: PeerInfo, val avatarId: Int) : LinkEvent
+    /** The connected contact removed us from its contacts; the app should remove it too. */
+    data class RemovedByPeer(val peer: PeerInfo) : LinkEvent
     /** We refused a device (unknown or wrong identity). */
     data class PeerRejected(val address: String, val reason: String) : LinkEvent
     /** The other device refused us, e.g. it is not in pairing mode. */

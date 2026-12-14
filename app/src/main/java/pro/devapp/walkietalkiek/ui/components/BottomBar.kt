@@ -1,45 +1,43 @@
 package pro.devapp.walkietalkiek.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import pro.devapp.walkietalkiek.core.theme.extra
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import pro.devapp.walkietalkiek.core.theme.extra
 
-/** One slot of the bar. [center] is the raised main action. */
+/** One tab of the bar. */
 data class BarItem(
     val icon: ImageVector,
     val label: String,
@@ -50,9 +48,10 @@ data class BarItem(
 )
 
 /**
- * A floating pill with the main action raised in the middle (like a notch). Layout is a plain
- * Row, so in right-to-left languages the two side items swap places and the center stays put.
- * Labels are for screen readers; sighted users get a color change and a dot.
+ * The navigation bar: a floating pill of equal, labelled tabs. The tab in the middle (the main
+ * screen) is deliberately not raised or filled, so nothing in the bar looks like an action
+ * button; the only button for talking is the big one on the Talk screen.
+ * Layout is a plain Row, so right-to-left languages mirror it automatically.
  */
 @Composable
 fun FloatingBottomBar(
@@ -66,41 +65,33 @@ fun FloatingBottomBar(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 10.dp)
-            .height(BAR_TOTAL_HEIGHT),
-        contentAlignment = Alignment.BottomCenter
     ) {
-        // The pill.
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(PILL_HEIGHT)
-                .shadow(14.dp, CircleShape, ambientColor = scheme.primary, spotColor = scheme.primary),
-            shape = CircleShape,
-            color = scheme.surface.copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.45f))
+            modifier = Modifier.fillMaxWidth().height(BAR_HEIGHT),
+            shape = RoundedCornerShape(28.dp),
+            color = scheme.surface.copy(alpha = 0.96f),
+            border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.30f))
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                start.forEach { SideItem(it, Modifier.weight(1f)) }
-                Spacer(Modifier.width(CENTER_SLOT))
-                end.forEach { SideItem(it, Modifier.weight(1f)) }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                (start + center + end).forEach { NavTab(it, Modifier.weight(1f)) }
             }
         }
-        // The raised main action.
-        CenterItem(center, Modifier.align(Alignment.TopCenter))
     }
 }
 
 @Composable
-private fun SideItem(item: BarItem, modifier: Modifier) {
+private fun NavTab(item: BarItem, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val tint by animateColorAsState(if (item.selected) scheme.primary else scheme.onSurfaceVariant, label = "barTint")
-    val lift by animateDpAsState(if (item.selected) (-2).dp else 0.dp, spring(Spring.DampingRatioMediumBouncy), label = "barLift")
-    val dot by animateFloatAsState(if (item.selected) 1f else 0f, label = "barDot")
-    Box(
+    val tint by animateColorAsState(if (item.selected) scheme.primary else scheme.onSurfaceVariant, label = "tabTint")
+    val indicator by animateFloatAsState(if (item.selected) 1f else 0f, label = "tabIndicator")
+    Column(
         modifier
-            .height(PILL_HEIGHT)
+            .height(BAR_HEIGHT)
             .selectable(
                 selected = item.selected,
                 role = Role.Tab,
@@ -108,11 +99,18 @@ private fun SideItem(item: BarItem, modifier: Modifier) {
                 indication = null,
                 onClick = item.onClick
             ),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.offset(y = lift)) {
+        // Icon on a soft rounded highlight that fades in when the tab is selected.
+        Box(
+            Modifier
+                .size(width = 56.dp, height = 30.dp)
+                .background(scheme.primary.copy(alpha = 0.18f * indicator), RoundedCornerShape(15.dp)),
+            contentAlignment = Alignment.Center
+        ) {
             Box {
-                Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(26.dp))
+                Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
                 if (item.badge > 0) {
                     Box(
                         Modifier
@@ -123,7 +121,7 @@ private fun SideItem(item: BarItem, modifier: Modifier) {
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        androidx.compose.material3.Text(
+                        Text(
                             if (item.badge > 9) "9+" else item.badge.toString(),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White
@@ -131,50 +129,17 @@ private fun SideItem(item: BarItem, modifier: Modifier) {
                     }
                 }
             }
-            Spacer(Modifier.height(5.dp))
-            Box(
-                Modifier
-                    .size(width = 18.dp * dot + 4.dp, height = 4.dp)
-                    .background(tint.copy(alpha = dot), CircleShape)
-            )
         }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            item.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            modifier = Modifier.alpha(if (item.selected) 1f else 0.85f)
+        )
     }
 }
 
-@Composable
-private fun CenterItem(item: BarItem, modifier: Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val accent = pro.devapp.walkietalkiek.ui.talk.pttAccent()
-    val scale by animateFloatAsState(
-        if (item.selected) 1f else 0.9f,
-        spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
-        label = "centerScale"
-    )
-    val glow by animateFloatAsState(if (item.selected) 0.45f else 0f, label = "centerGlow")
-    Box(
-        modifier
-            .size(CENTER_SIZE)
-            .scale(scale)
-            // The ring in the background color cuts the button out of the pill: the "notch".
-            .shadow(16.dp, CircleShape, ambientColor = accent.copy(alpha = glow), spotColor = accent.copy(alpha = glow))
-            .background(scheme.background, CircleShape)
-            .padding(5.dp)
-            .clip(CircleShape)
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(pro.devapp.walkietalkiek.ui.talk.pttHighlight(), accent)))
-            .selectable(
-                selected = item.selected,
-                role = Role.Tab,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = item.onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(item.icon, contentDescription = item.label, tint = Color.White, modifier = Modifier.size(32.dp))
-    }
-}
-
-private val PILL_HEIGHT = 66.dp
-private val CENTER_SIZE = 76.dp
-private val CENTER_SLOT = 84.dp
-private val BAR_TOTAL_HEIGHT = 96.dp
+private val BAR_HEIGHT = 68.dp

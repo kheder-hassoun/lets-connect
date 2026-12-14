@@ -31,6 +31,11 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -411,23 +416,29 @@ fun SignalBars(rttMs: Long?, modifier: Modifier = Modifier) {
     }
 }
 
+/** Which built-in avatar this phone uses and what each contact told us it uses. Provided by the app root. */
+data class AvatarChoices(val me: Int = 0, val contacts: Map<String, Int> = emptyMap())
+
+val LocalAvatars = androidx.compose.runtime.staticCompositionLocalOf { AvatarChoices() }
+
+/** Owner key of this phone's own avatar. */
+const val ME_KEY = "me"
+
+/**
+ * Round avatar. [keyHex] is [ME_KEY] for this phone or a contact's key; a contact that has not
+ * announced one (or an older app) gets a stable avatar derived from its key. Without a key, the
+ * name decides, so the same name always looks the same.
+ */
 @Composable
-fun PeerAvatar(name: String, modifier: Modifier = Modifier, size: Int = 48) {
-    Box(
-        modifier = modifier
-            .size(size.dp)
-            .background(
-                Brush.linearGradient(listOf(MaterialTheme.extra.brandStart, MaterialTheme.extra.brandEnd)),
-                CircleShape
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = name.trim().firstOrNull()?.uppercase() ?: "?",
-            style = if (size >= 48) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
-            color = Color.White
-        )
+fun PeerAvatar(name: String, modifier: Modifier = Modifier, size: Int = 48, keyHex: String? = null) {
+    val choices = LocalAvatars.current
+    val id = when {
+        keyHex == ME_KEY -> choices.me
+        keyHex != null -> choices.contacts[keyHex]?.takeIf(pro.devapp.walkietalkiek.protocol.Avatars::isValid)
+            ?: pro.devapp.walkietalkiek.protocol.Avatars.forKey(keyHex)
+        else -> (name.hashCode() and Int.MAX_VALUE) % pro.devapp.walkietalkiek.protocol.Avatars.COUNT
     }
+    AvatarArt(id, size.dp, modifier.clip(CircleShape))
 }
 
 @Composable

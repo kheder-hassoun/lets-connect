@@ -196,6 +196,37 @@ class LinkPreferences(context: Context) {
     private val _speakerEnabled = MutableStateFlow(prefs.getBoolean(KEY_SPEAKER, true))
     val speakerEnabled: StateFlow<Boolean> = _speakerEnabled.asStateFlow()
 
+    private val _myAvatar = MutableStateFlow(prefs.getInt(KEY_AVATAR, -1))
+
+    /** The avatar the user picked, or -1 if none (then one is derived from the identity key). */
+    val myAvatar: StateFlow<Int> = _myAvatar.asStateFlow()
+
+    fun setMyAvatar(id: Int) {
+        _myAvatar.value = id
+        prefs.edit().putInt(KEY_AVATAR, id).apply()
+    }
+
+    private val _contactAvatars = MutableStateFlow(loadContactAvatars())
+
+    /** The avatar each contact told us it uses, by key (hex). */
+    val contactAvatars: StateFlow<Map<String, Int>> = _contactAvatars.asStateFlow()
+
+    fun setContactAvatar(keyHex: String, id: Int) = updateAvatars { it + (keyHex to id) }
+
+    fun removeContactAvatar(keyHex: String) = updateAvatars { it - keyHex }
+
+    private fun updateAvatars(change: (Map<String, Int>) -> Map<String, Int>) {
+        val next = change(_contactAvatars.value)
+        if (next == _contactAvatars.value) return
+        _contactAvatars.value = next
+        prefs.edit().putString(KEY_CONTACT_AVATARS, org.json.JSONObject(next).toString()).apply()
+    }
+
+    private fun loadContactAvatars(): Map<String, Int> = runCatching {
+        val json = org.json.JSONObject(prefs.getString(KEY_CONTACT_AVATARS, "{}") ?: "{}")
+        json.keys().asSequence().associateWith { json.getInt(it) }
+    }.getOrDefault(emptyMap())
+
     fun setDeviceName(name: String) {
         val cleaned = name.trim().take(MAX_NAME).ifEmpty { defaultDeviceName() }
         _deviceName.value = cleaned
@@ -232,6 +263,8 @@ class LinkPreferences(context: Context) {
     private companion object {
         const val PREFS = "link_prefs"
         const val KEY_CONTACTS = "contacts"
+        const val KEY_AVATAR = "avatar"
+        const val KEY_CONTACT_AVATARS = "contact_avatars"
         const val KEY_SELECTED = "selected_contact"
         const val KEY_ONBOARDING = "onboarding_done"
         const val KEY_PEER_HOST = "peer_host"

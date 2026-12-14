@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
+import pro.devapp.walkietalkiek.engine.PeerInfo
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +31,7 @@ import pro.devapp.walkietalkiek.engine.Transport
 import pro.devapp.walkietalkiek.engine.LinkEvent
 import pro.devapp.walkietalkiek.engine.LinkState
 import pro.devapp.walkietalkiek.engine.LinkStats
+import pro.devapp.walkietalkiek.protocol.Avatars
 import pro.devapp.walkietalkiek.protocol.ContactCard
 import pro.devapp.walkietalkiek.protocol.FloorFailure
 import pro.devapp.walkietalkiek.protocol.FloorState
@@ -68,12 +70,23 @@ data class Transmission(
     val durationMs: Long
 )
 
+/** An unknown device that proved its identity and asked to connect. The user accepts or declines. */
+data class ConnectionRequest(
+    val keyHex: String,
+    val name: String,
+    val address: String,
+    val atMs: Long
+) {
+    val fingerprint: String get() = Identity.fingerprint(Identity.fromHex(keyHex))
+}
+
 /** Things the UI should tell the user about once (snackbars). */
 sealed interface LinkNotice {
     data class FloorFailed(val reason: FloorFailure) : LinkNotice
     data class Paired(val name: String) : LinkNotice
     data class RejectedPeer(val address: String) : LinkNotice
     data object RejectedByPeer : LinkNotice
+    data class RemovedByPeer(val name: String) : LinkNotice
     data object PortInUse : LinkNotice
     data object NotConnected : LinkNotice
 }
@@ -111,7 +124,7 @@ class LinkRepository(
             audioIo = AndroidAudioIo(routes),
             listenPort = ProtocolInfo.DEFAULT_PORT,
             log = { Timber.tag("Link").i(it) }
-        ).also(::observe)
+        ).also(::observe).also { it.setAvatar(myAvatarId.value) }
     }
 
     val state: StateFlow<LinkState> get() = engine.state
@@ -277,8 +290,79 @@ class LinkRepository(
 
     /** Removes a contact. Its chat and talk history stay in the database and come back if it is added again. */
     fun removeContact(id: String) {
+        val removedKey = prefs.contacts.value.firstOrNull { it.id == id }?.keyHex?.let(Identity::fromHex)
+        removedKey?.let { prefs.removeContactAvatar(Identity.toHex(it)) }
         prefs.removeContact(id)
-        engine.setPeer(prefs.peer.value?.toConfig())
+        // If we are connected to it, it is told first so it can drop us too and stop dialling.
+        engine.removePeer(removedKey, prefs.peer.value?.toConfig())
+    }
+
+    // ------------------------------------------------------------------ avatars
+
+    /** The avatar this phone shows and announces: the chosen one, else one derived from our key. */
+    val myAvatarId: StateFlow<Int> = prefs.myAvatar
+        .map { chosen -> if (Avatars.isValid(chosen)) chosen else Avatars.forKey(Identity.toHex(identity.publicKey)) }
+        .stateIn(scope, SharingStarted.Eagerly, 0)
+
+    /** What each contact told us it uses, by key. Missing = derive from the contact's key. */
+    val contactAvatars: StateFlow<Map<String, Int>> = prefs.contactAvatars
+
+    /** Picks one of the built-in avatars; the connected contact is told right away. */
+    fun setMyAvatar(id: Int) {
+        if (!Avatars.isValid(id)) return
+        prefs.setMyAvatar(id)
+        engine.setAvatar(id)
+    }
+
+    // ------------------------------------------------------------------ connection requests
+
+    private val _requests = MutableStateFlow<List<ConnectionRequest>>(emptyList())
+
+    /** Devices waiting for the user's answer, oldest first. */
+    val requests: StateFlow<List<ConnectionRequest>> = _requests.asStateFlow()
+
+    /** Keys the user declined, ignored until the time stored here (so a retrying phone does not nag). */
+    private val declinedUntil = HashMap<String, Long>()
+
+    private fun onConnectionRequest(peer: PeerInfo) {
+        val now = System.currentTimeMillis()
+        if ((declinedUntil[peer.keyHex] ?: 0L) > now) return
+        val existing = _requests.value.firstOrNull { it.keyHex == peer.keyHex }
+        val request = ConnectionRequest(peer.keyHex, peer.displayName, peer.address, now)
+        if (existing != null) {
+            // Same phone retrying: keep one entry, but remember its latest address.
+            _requests.value = _requests.value.map { if (it.keyHex == peer.keyHex) request.copy(atMs = existing.atMs) else it }
+        } else {
+            _requests.value = (_requests.value + request).takeLast(MAX_REQUESTS)
+            _requestArrived.tryEmit(request)
+        }
+    }
+
+    private val _requestArrived = MutableSharedFlow<ConnectionRequest>(extraBufferCapacity = 8)
+
+    /** Emits once per new request, for the notification. */
+    val requestArrived: SharedFlow<ConnectionRequest> = _requestArrived.asSharedFlow()
+
+    /** Adds the requester as a contact and switches to it; its next attempt then connects. */
+    fun acceptRequest(keyHex: String) {
+        val request = _requests.value.firstOrNull { it.keyHex == keyHex } ?: return
+        _requests.value = _requests.value.filterNot { it.keyHex == keyHex }
+        declinedUntil.remove(keyHex)
+        val existing = prefs.contacts.value.firstOrNull { it.keyHex == keyHex }
+        val contact = SavedPeer(
+            host = request.address,
+            port = existing?.port ?: ProtocolInfo.DEFAULT_PORT,
+            keyHex = keyHex,
+            name = request.name.ifBlank { existing?.name }
+        )
+        prefs.addContact(contact)
+        engine.setPeer(contact.toConfig())
+        notice(LinkNotice.Paired(request.name.ifBlank { request.address }), throttle = false)
+    }
+
+    fun declineRequest(keyHex: String) {
+        _requests.value = _requests.value.filterNot { it.keyHex == keyHex }
+        declinedUntil[keyHex] = System.currentTimeMillis() + DECLINE_QUIET_MS
     }
 
     /** Removes the selected contact. */
@@ -404,6 +488,20 @@ class LinkRepository(
                 FloorFailure.BUSY, FloorFailure.COLLISION_LOST -> _rejections.tryEmit(event.reason)
                 else -> notice(LinkNotice.FloorFailed(event.reason), throttle = false)
             }
+            is LinkEvent.ConnectionRequest -> onConnectionRequest(event.peer)
+            is LinkEvent.PeerAvatar ->
+                if (Avatars.isValid(event.avatarId)) prefs.setContactAvatar(event.peer.keyHex, event.avatarId)
+                else prefs.removeContactAvatar(event.peer.keyHex) // unknown to this version: use the derived one
+            is LinkEvent.RemovedByPeer -> {
+                // The other phone removed us: drop it too, so we stop dialling someone who refuses us.
+                val contact = prefs.contacts.value.firstOrNull { it.keyHex == event.peer.keyHex }
+                if (contact != null) {
+                    prefs.removeContactAvatar(event.peer.keyHex)
+                    prefs.removeContact(contact.id)
+                    engine.setPeer(prefs.peer.value?.toConfig())
+                }
+                notice(LinkNotice.RemovedByPeer(contact?.name?.takeIf { it.isNotBlank() } ?: event.peer.displayName), throttle = false)
+            }
             is LinkEvent.PeerRejected -> notice(LinkNotice.RejectedPeer(event.address))
             is LinkEvent.RejectedByPeer -> notice(LinkNotice.RejectedByPeer)
             is LinkEvent.Disconnected -> failPendingMessages()
@@ -488,6 +586,8 @@ class LinkRepository(
 
     private companion object {
         const val MAX_MESSAGES = 500
+        const val MAX_REQUESTS = 5
+        const val DECLINE_QUIET_MS = 10 * 60 * 1000L
         const val MAX_HISTORY = 200
         const val MIN_RECORDED_MS = 300L
         const val NETWORK_DEBOUNCE_MS = 400L

@@ -22,7 +22,10 @@ import java.security.SecureRandom
 internal class HandshakeException(
     val reason: GoodbyeReason,
     message: String,
-    val remote: Boolean
+    val remote: Boolean,
+    /** Set when we refused an authenticated but unknown peer: who it is, so the app can offer to accept it. */
+    val peerKey: ByteArray? = null,
+    val peerName: String? = null
 ) : IOException(message)
 
 internal class Handshake(
@@ -104,7 +107,15 @@ internal fun performHandshake(
         fail(GoodbyeReason.AUTH_FAILED, "bad signature")
     }
     if (!isTrusted(hello.identityKey)) {
-        fail(GoodbyeReason.UNTRUSTED_PEER, "identity ${Identity.fingerprint(hello.identityKey)} is not trusted")
+        // The peer proved its key, so the app can show "X wants to connect" and let the user accept.
+        runCatching { send(ControlMessage.Goodbye(GoodbyeReason.UNTRUSTED_PEER, "identity ${Identity.fingerprint(hello.identityKey)} is not trusted")) }
+        throw HandshakeException(
+            GoodbyeReason.UNTRUSTED_PEER,
+            "identity ${Identity.fingerprint(hello.identityKey)} is not trusted",
+            remote = false,
+            peerKey = hello.identityKey,
+            peerName = hello.displayName.take(64)
+        )
     }
     send(ControlMessage.Ready)
     if (receive() !is ControlMessage.Ready) {

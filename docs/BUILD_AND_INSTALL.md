@@ -179,3 +179,22 @@ The values become `BuildConfig.NETBIRD_SETUP_KEY` / `NETBIRD_MANAGEMENT_URL`. A 
 extracted, so make it a reusable key with an expiry and usage limit, auto-assign it to a group that
 an access policy limits to that group only, and revoke it in the dashboard if it leaks.
 Users can still type their own key in Settings → NetBird (advanced).
+
+## Keeping the release small
+
+`./gradlew assembleRelease` gives `app/build/outputs/apk/release/app-release.apk` (about 19 MB).
+`./gradlew bundleRelease` gives an app bundle for Google Play, which delivers an even smaller download.
+
+What keeps it small:
+
+- **NetBird library (the bulk):** `netbird-bridge/build.sh` builds it with `-s -w -trimpath`, which removes
+  symbols and debug data (about 15 MB). If you have an older unstripped `nbbridge.aar`, strip it with
+  `$ANDROID_HOME/ndk/23.1.7779620/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-all libgojni.so`
+  inside the AAR (keep a copy of the original).
+- **Compressed native libraries:** `useLegacyPackaging = true` in `app/build.gradle.kts` stores the
+  library compressed in the APK. The installed app is as large as before, the download is much smaller.
+- **R8 and resource shrinking** are on for release; unused BouncyCastle data files are excluded.
+- **One CPU type only** (`arm64-v8a`). Adding 32-bit or x86 libraries multiplies the NetBird part.
+- Keep images in the app small (the developer photo is 512 px).
+
+Not done yet: ML Kit's bundled QR scanner (about 3 MB in the APK) could be replaced by ZXing, which the app already uses to draw QR codes.

@@ -12,6 +12,8 @@ import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_PONG
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_READY
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_TEXT
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_TEXT_ACK
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_CONTACT_REMOVED
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_PROFILE
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_TEXT_READ
 import java.io.DataInputStream
 import java.io.EOFException
@@ -74,6 +76,8 @@ object FrameCodec {
             TYPE_TEXT -> ControlMessage.Text(r.i64(), r.i64(), r.str())
             TYPE_TEXT_ACK -> ControlMessage.TextAck(r.i64())
             TYPE_TEXT_READ -> ControlMessage.TextRead(r.i64())
+            TYPE_CONTACT_REMOVED -> ControlMessage.ContactRemoved
+            TYPE_PROFILE -> ControlMessage.Profile(r.u16())
             else -> ControlMessage.Unknown(type, r.rest())
         }
         // Trailing bytes are intentionally ignored: later revisions may append fields.
@@ -94,6 +98,8 @@ object FrameCodec {
             is ControlMessage.Auth -> w.bytes(m.signature, ProtocolInfo.SIGNATURE_SIZE)
             is ControlMessage.Goodbye -> w.u16(m.reason.code.coerceAtLeast(0)).str(m.detail)
             ControlMessage.Ready -> Unit
+            ControlMessage.ContactRemoved -> Unit
+            is ControlMessage.Profile -> w.u16(m.avatarId)
             is ControlMessage.Ping -> w.u32(m.id).i64(m.sentAtNanos)
             is ControlMessage.Pong -> w.u32(m.id).i64(m.echoedNanos)
             is ControlMessage.FloorRequest -> w.u32(m.burstId)
