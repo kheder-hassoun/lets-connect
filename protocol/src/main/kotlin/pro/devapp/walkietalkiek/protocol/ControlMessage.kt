@@ -82,6 +82,21 @@ sealed class ControlMessage(val type: Int) {
      */
     data object ContactRemoved : ControlMessage(TYPE_CONTACT_REMOVED)
 
+    /**
+     * Start of the end-to-end encrypted chat: the sender's one-off X25519 public key, signed with its
+     * identity key (see [ChatCipher]). Sent right after READY. Older peers ignore it.
+     */
+    class KeyExchange(val ephemeralKey: ByteArray, val signature: ByteArray) : ControlMessage(TYPE_KEY_EXCHANGE)
+
+    /** An encrypted control message: a counter and the sealed frame of the real message. */
+    class Secure(val counter: Long, val sealed: ByteArray) : ControlMessage(TYPE_SECURE)
+
+    /**
+     * The sender's audio passphrase, offered so the receiver can use the same one. Only ever sent
+     * inside [Secure]; a plain one is ignored.
+     */
+    data class AudioKeyShare(val passphrase: String) : ControlMessage(TYPE_AUDIO_KEY)
+
     /** A type this build does not know. Receivers ignore it. */
     class Unknown(type: Int, val payload: ByteArray) : ControlMessage(type)
 
@@ -101,5 +116,8 @@ sealed class ControlMessage(val type: Int) {
         const val TYPE_TEXT_READ = 0x32
         const val TYPE_CONTACT_REMOVED = 0x33
         const val TYPE_PROFILE = 0x40
+        const val TYPE_KEY_EXCHANGE = 0x50
+        const val TYPE_SECURE = 0x51
+        const val TYPE_AUDIO_KEY = 0x52
     }
 }

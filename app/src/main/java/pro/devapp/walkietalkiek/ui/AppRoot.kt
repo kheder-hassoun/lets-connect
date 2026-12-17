@@ -347,7 +347,7 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
                     "settings" -> WithBackBar(onBack = { overlay = null }) {
                         SettingsScreen(onOpenAbout = { overlay = "about" })
                     }
-                    Tab.TALK.name -> TalkScreen(onOnlineChange = setOnline, onAddContact = onAddContact)
+                    Tab.TALK.name -> TalkScreen(onOnlineChange = setOnline, onAddContact = onAddContact, onOpenSettings = { tab = Tab.SETTINGS })
                     Tab.CHAT.name -> ChatScreen()
                     Tab.HISTORY.name -> HistoryScreen()
                     Tab.CONTACTS.name -> ContactsScreen(onAddContact = onAddContact, onShowMyCode = { overlay = "mycode" }, onDiscover = { overlay = "discover" })
@@ -410,6 +410,7 @@ private fun noticeText(context: Context, notice: LinkNotice, port: Int): String 
     is LinkNotice.RemovedByPeer -> context.getString(R.string.notice_removed_by_peer, notice.name)
     LinkNotice.PortInUse -> context.getString(R.string.notice_port_in_use, port)
     LinkNotice.NotConnected -> context.getString(R.string.notice_not_connected)
+    LinkNotice.ChatNotSecure -> context.getString(R.string.notice_chat_not_secure)
 }
 
 // ---------------------------------------------------------------------- permissions

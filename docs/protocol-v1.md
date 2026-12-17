@@ -233,6 +233,23 @@ encrypted; the control channel (including chat) is not.
 - After 250 consecutive clean frames, `target` decreases by 1 (min 2).
 - More than 15 frames buffered → oldest are dropped. Latency stays bounded, never builds up.
 
+## End-to-end encrypted chat
+
+Chat text and the audio-key offer never travel in the clear. Right after READY each side sends
+`KEY_EXCHANGE (0x50)`: `ephemeral X25519 public key (32) | Ed25519 signature (64)`. The signature covers
+`"LCv1-e2e" | own identity key | peer identity key | ephemeral key`, so an offer cannot be replayed
+into another conversation or signed by anyone but the contact.
+
+Both sides compute the X25519 shared secret and hash it (SHA-256, with a label) together with both
+identity keys and both ephemeral keys, ordered by identity key, into one key per direction and a
+6-byte security code shown as `A3F2 91C0 77DE`. The code is the same on both phones. The key pairs
+live for one connection only (forward secrecy).
+
+`SECURE (0x51)`: `u64 counter | ChaCha20-Poly1305(frame of the inner message)`. The nonce is the counter,
+the associated data is `"LCv1-msg"`. A receiver accepts only a counter higher than the last one it saw.
+Only `TEXT` and `AUDIO_KEY (0x52)` are accepted inside an envelope; a plain `TEXT` or `AUDIO_KEY`
+is ignored. A peer that does not send `KEY_EXCHANGE` (an older app) cannot chat.
+
 ## 10. Future: relay server
 
 The server terminates the same control protocol (HELLO/AUTH with its own key), forwards

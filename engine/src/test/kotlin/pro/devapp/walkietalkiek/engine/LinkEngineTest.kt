@@ -12,6 +12,8 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pro.devapp.walkietalkiek.protocol.FloorState
@@ -97,8 +99,8 @@ class LinkEngineTest {
         b.start()
         a.start()
         a.setPeer(peerOf(b))
-        awaitState(a) { it is LinkState.Connected }
-        awaitState(b) { it is LinkState.Connected }
+        awaitState(a) { (it as? LinkState.Connected)?.chatCode != null }
+        awaitState(b) { (it as? LinkState.Connected)?.chatCode != null }
         return Triple(a, b, ioA to ioB)
     }
 
@@ -310,6 +312,62 @@ class LinkEngineTest {
         awaitState(b) { (it as? LinkState.Connected)?.floor == FloorState.Idle }
     }
 
+    private fun collectBursts(engine: LinkEngine): MutableList<RecordedBurst> {
+        val out = java.util.concurrent.CopyOnWriteArrayList<RecordedBurst>()
+        collectors.launch(Dispatchers.Unconfined) { engine.bursts.collect { out += it } }
+        return out
+    }
+
+    /** Plays the listener's audio out like the playback thread, until the burst ends. */
+    private fun playOut(io: FakeAudioIo) {
+        val deadline = System.currentTimeMillis() + 4_000
+        while (System.currentTimeMillis() < deadline) {
+            io.source?.invoke() ?: return
+            Thread.sleep(5)
+        }
+    }
+
+    @Test
+    fun `both phones keep the audio of a burst and it can be saved and read back`() {
+        val (a, b, io) = connectedPair()
+        val sent = collectBursts(a)
+        val heard = collectBursts(b)
+        talkOnce(a, b, io.first)
+        a.releaseTalk()
+        awaitState(a) { (it as? LinkState.Connected)?.floor == FloorState.Idle }
+        awaitState(b) { (it as? LinkState.Connected)?.floor == FloorState.Idle }
+        playOut(io.second)
+        awaitCondition { sent.size == 1 && heard.size == 1 }
+
+        assertTrue(sent[0].outgoing)
+        assertFalse(heard[0].outgoing)
+        assertEquals(Identity.toHex(b.localPeerKey), sent[0].peerKey)
+        assertEquals(Identity.toHex(a.localPeerKey), heard[0].peerKey)
+        assertTrue("sender kept ${sent[0].frames?.size}", (sent[0].frames?.size ?: 0) >= 25)
+        assertTrue("listener kept ${heard[0].frames?.size}", (heard[0].frames?.size ?: 0) >= 10)
+
+        val file = java.io.ByteArrayOutputStream().also { RecordingFormat.write(it, heard[0].frames!!) }.toByteArray()
+        val back = RecordingFormat.read(file.inputStream())!!
+        assertEquals(heard[0].frames!!.size, back.size)
+        assertTrue(back.indices.all { back[it].contentEquals(heard[0].frames!![it]) })
+    }
+
+    @Test
+    fun `with recording off a burst is still reported but without audio`() {
+        val (a, b, io) = connectedPair()
+        a.recordAudio = false
+        b.recordAudio = false
+        val sent = collectBursts(a)
+        val heard = collectBursts(b)
+        talkOnce(a, b, io.first)
+        a.releaseTalk()
+        awaitState(b) { (it as? LinkState.Connected)?.floor == FloorState.Idle }
+        playOut(io.second)
+        awaitCondition { sent.size == 1 && heard.size == 1 }
+        assertNull(sent[0].frames)
+        assertNull(heard[0].frames)
+    }
+
     private fun talkOnce(a: LinkEngine, b: LinkEngine, ioA: FakeAudioIo) {
         a.pressTalk()
         awaitState(a) { (it as? LinkState.Connected)?.floor is FloorState.Talking }
@@ -387,6 +445,30 @@ class LinkEngineTest {
         val id = a.sendText("hello from A")!!
         awaitCondition { eventsB.any { it is LinkEvent.TextReceived && it.text == "hello from A" && it.messageId == id } }
         awaitCondition { eventsA.any { it is LinkEvent.TextDelivered && it.messageId == id } }
+    }
+
+    @Test
+    fun `both phones show the same end to end code`() {
+        val (a, b, _) = connectedPair()
+        val codeA = (a.state.value as LinkState.Connected).chatCode
+        val codeB = (b.state.value as LinkState.Connected).chatCode
+        assertEquals(codeA, codeB)
+        assertTrue(Regex("[0-9A-F]{4} [0-9A-F]{4} [0-9A-F]{4}").matches(codeA!!))
+    }
+
+    @Test
+    fun `an audio key offer arrives only through the encrypted channel`() {
+        val (a, b, _) = connectedPair()
+        val eventsB = recordEvents(b)
+        assertTrue(a.sendAudioKey("K7QF-2MXD-9RTA-HJ4N-W8PC"))
+        awaitCondition { eventsB.any { it is LinkEvent.AudioKeyReceived && it.passphrase == "K7QF-2MXD-9RTA-HJ4N-W8PC" } }
+    }
+
+    @Test
+    fun `chat is refused while the end to end key is missing`() {
+        val a = engine(name = "A")
+        assertNull(a.sendText("nobody to hear this"))
+        assertFalse(a.sendAudioKey("K7QF-2MXD-9RTA-HJ4N-W8PC"))
     }
 
     @Test

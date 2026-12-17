@@ -105,7 +105,7 @@ class AddContactViewModel(
     fun setPairingMode(enabled: Boolean) = repository.setPairingMode(enabled)
 }
 
-private enum class Mode { SCAN, MY_CODE, ADDRESS }
+private enum class Mode { SCAN, ADDRESS }
 
 private val HOST_PATTERN = Regex("^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$")
 
@@ -114,7 +114,6 @@ private val HOST_PATTERN = Regex("^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$")
 fun AddContactScreen(onDone: () -> Unit, viewModel: AddContactViewModel = koinViewModel()) {
     val context = LocalContext.current
     val contacts by viewModel.contacts.collectAsState()
-    val address by viewModel.address.collectAsState()
     var mode by rememberSaveable { mutableStateOf(Mode.SCAN) }
     var scanned by remember { mutableStateOf<ContactCard?>(null) }
     var scanError by remember { mutableStateOf(false) }
@@ -150,7 +149,7 @@ fun AddContactScreen(onDone: () -> Unit, viewModel: AddContactViewModel = koinVi
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val labels = listOf(R.string.contact_mode_scan, R.string.contact_mode_mycode, R.string.contact_mode_address)
+            val labels = listOf(R.string.contact_mode_scan, R.string.contact_mode_address)
             Mode.entries.forEachIndexed { index, m ->
                 SegmentedButton(
                     selected = mode == m,
@@ -166,7 +165,6 @@ fun AddContactScreen(onDone: () -> Unit, viewModel: AddContactViewModel = koinVi
                 onImage = { uri -> scanQrFromImage(context, uri) { handle(it) } },
                 error = scanError
             )
-            Mode.MY_CODE -> MyCodePanel(address, viewModel)
             Mode.ADDRESS -> AddressPanel(onAdd = viewModel::addManual)
         }
     }

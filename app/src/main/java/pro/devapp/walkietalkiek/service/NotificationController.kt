@@ -231,8 +231,7 @@ class NotificationController(private val context: Context) {
                 else -> Look(
                     R.drawable.ic_notif_mic,
                     contact,
-                    state.rttMs?.let { context.getString(R.string.notif_connected_ms, it) }
-                        ?: context.getString(R.string.notif_connected),
+                    context.getString(R.string.notif_connected),
                     BRAND,
                     false
                 )

@@ -14,6 +14,7 @@ import pro.devapp.walkietalkiek.link.AudioSecretStore
 import pro.devapp.walkietalkiek.link.IdentityStore
 import pro.devapp.walkietalkiek.link.LinkPreferences
 import pro.devapp.walkietalkiek.link.LinkRepository
+import pro.devapp.walkietalkiek.link.VoicePlayer
 import pro.devapp.walkietalkiek.link.NetworkMonitor
 import pro.devapp.walkietalkiek.link.db.LinkDatabase
 import pro.devapp.walkietalkiek.link.TonePlayer
@@ -50,8 +51,12 @@ private fun Module.linkModule() {
     singleOf(::TonePlayer)
     singleOf(::AudioRouteManager)
     single {
-        Room.databaseBuilder(androidContext(), LinkDatabase::class.java, LinkDatabase.NAME).build()
+        Room.databaseBuilder(androidContext(), LinkDatabase::class.java, LinkDatabase.NAME)
+            .addMigrations(LinkDatabase.MIGRATION_1_2, LinkDatabase.MIGRATION_2_3)
+            .build()
     }
+    single { pro.devapp.walkietalkiek.link.RecordingStore(java.io.File(androidContext().filesDir, "recordings")) }
+    singleOf(::VoicePlayer)
     singleOf(::LinkRepository)
 }
 

@@ -15,6 +15,9 @@ import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_TEXT_ACK
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_CONTACT_REMOVED
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_PROFILE
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_TEXT_READ
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_AUDIO_KEY
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_KEY_EXCHANGE
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_SECURE
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.InputStream
@@ -78,6 +81,9 @@ object FrameCodec {
             TYPE_TEXT_READ -> ControlMessage.TextRead(r.i64())
             TYPE_CONTACT_REMOVED -> ControlMessage.ContactRemoved
             TYPE_PROFILE -> ControlMessage.Profile(r.u16())
+            TYPE_KEY_EXCHANGE -> ControlMessage.KeyExchange(r.bytes(ChatCipher.KEY_SIZE), r.bytes(ProtocolInfo.SIGNATURE_SIZE))
+            TYPE_SECURE -> ControlMessage.Secure(r.i64(), r.rest())
+            TYPE_AUDIO_KEY -> ControlMessage.AudioKeyShare(r.str())
             else -> ControlMessage.Unknown(type, r.rest())
         }
         // Trailing bytes are intentionally ignored: later revisions may append fields.
@@ -109,6 +115,9 @@ object FrameCodec {
             is ControlMessage.Text -> w.i64(m.messageId).i64(m.sentAtEpochMs).str(m.text)
             is ControlMessage.TextAck -> w.i64(m.messageId)
             is ControlMessage.TextRead -> w.i64(m.messageId)
+            is ControlMessage.KeyExchange -> w.bytes(m.ephemeralKey, ChatCipher.KEY_SIZE).bytes(m.signature, ProtocolInfo.SIGNATURE_SIZE)
+            is ControlMessage.Secure -> w.i64(m.counter).bytes(m.sealed)
+            is ControlMessage.AudioKeyShare -> w.str(m.passphrase)
             is ControlMessage.Unknown -> w.bytes(m.payload)
         }
         return w.toByteArray()

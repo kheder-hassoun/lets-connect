@@ -93,6 +93,7 @@ import pro.devapp.walkietalkiek.core.theme.BluePalette
 import pro.devapp.walkietalkiek.core.theme.GreenPalette
 import pro.devapp.walkietalkiek.core.theme.PurplePalette
 import pro.devapp.walkietalkiek.core.theme.Spacing
+import pro.devapp.walkietalkiek.link.DEFAULT_AUDIO_PASSPHRASE
 import pro.devapp.walkietalkiek.link.LinkRepository
 import pro.devapp.walkietalkiek.link.SavedPeer
 import pro.devapp.walkietalkiek.netbird.NetBirdManager
@@ -108,6 +109,7 @@ import pro.devapp.walkietalkiek.ui.components.SettingsGroup
 import pro.devapp.walkietalkiek.ui.components.SettingsRow
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.IconButton
@@ -138,6 +140,8 @@ class SettingsViewModel(
     val encryptionCheckCode = repository.audioCheckCode
     val discoverable = repository.discoverable
     fun setDiscoverable(value: Boolean) = repository.setDiscoverable(value)
+    val recordAudio = repository.recordAudio
+    fun setRecordAudio(value: Boolean) = repository.setRecordAudio(value)
     fun setEncryption(enabled: Boolean) = repository.setAudioEncryption(enabled)
     fun saveEncryptionPassphrase(passphrase: String) = repository.setAudioPassphrase(passphrase)
 
@@ -171,6 +175,7 @@ interface SettingsActions {
     fun setUseBuiltInNetBird(use: Boolean) {}
     fun setEncryption(enabled: Boolean) {}
     fun setDiscoverable(value: Boolean) {}
+    fun setRecordAudio(value: Boolean) {}
     fun saveEncryptionPassphrase(passphrase: String) {}
     fun connectNetBird(setupKey: String) {}
     fun forgetNetBird() {}
@@ -210,6 +215,7 @@ fun SettingsScreen(
     val encPassphrase by viewModel.encryptionPassphrase.collectAsState()
     val encCode by viewModel.encryptionCheckCode.collectAsState()
     val discoverable by viewModel.discoverable.collectAsState()
+    val recordAudio by viewModel.recordAudio.collectAsState()
     val context = LocalContext.current
     val actions = object : SettingsActions {
         override fun setDeviceName(name: String) = viewModel.setDeviceName(name)
@@ -219,6 +225,7 @@ fun SettingsScreen(
         override fun setVibration(enabled: Boolean) = viewModel.setVibration(enabled)
         override fun setEncryption(enabled: Boolean) = viewModel.setEncryption(enabled)
         override fun setDiscoverable(value: Boolean) = viewModel.setDiscoverable(value)
+        override fun setRecordAudio(value: Boolean) = viewModel.setRecordAudio(value)
         override fun saveEncryptionPassphrase(passphrase: String) = viewModel.saveEncryptionPassphrase(passphrase)
         override fun setThemeMode(mode: ThemeMode) = viewModel.setThemeMode(mode)
         override fun setThemeColor(color: ThemeColor) = viewModel.setThemeColor(color)
@@ -247,7 +254,7 @@ fun SettingsScreen(
             viewModel.netBird.forgetIdentity()
         }
     }
-    SettingsContent(settings, deviceName, peer, netBird, actions, EncryptionUi(encEnabled, encPassphrase, encCode), discoverable)
+    SettingsContent(settings, deviceName, peer, netBird, actions, EncryptionUi(encEnabled, encPassphrase, encCode), discoverable, recordAudio)
 }
 
 /** Stateless so it can be rendered in previews and screenshot tests. */
@@ -260,7 +267,8 @@ fun SettingsContent(
     netBird: NetBirdUi,
     actions: SettingsActions,
     encryption: EncryptionUi = EncryptionUi(),
-    discoverable: Boolean = true
+    discoverable: Boolean = true,
+    recordAudio: Boolean = true
 ) {
     var confirmForget by rememberSaveable { mutableStateOf(false) }
 
@@ -282,6 +290,14 @@ fun SettingsContent(
                 icon = Icons.Outlined.Visibility,
                 onClick = { actions.setDiscoverable(!discoverable) },
                 trailing = { Switch(checked = discoverable, onCheckedChange = null) }
+            )
+            RowDivider()
+            SettingsRow(
+                title = stringResource(R.string.record_audio),
+                subtitle = stringResource(R.string.record_audio_body),
+                icon = Icons.Outlined.Mic,
+                onClick = { actions.setRecordAudio(!recordAudio) },
+                trailing = { Switch(checked = recordAudio, onCheckedChange = null) }
             )
         }
 
@@ -629,6 +645,13 @@ private fun EncryptionSection(ui: EncryptionUi, actions: SettingsActions) {
         )
         RowDivider(start = 0)
         Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            if (ui.passphrase == DEFAULT_AUDIO_PASSPHRASE) {
+                Text(
+                    stringResource(R.string.enc_default_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
             OutlinedTextField(
                 value = draft,
                 onValueChange = {

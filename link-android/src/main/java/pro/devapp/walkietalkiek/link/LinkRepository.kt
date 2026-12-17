@@ -41,6 +41,7 @@ import pro.devapp.walkietalkiek.protocol.ProtocolInfo
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 import pro.devapp.walkietalkiek.engine.AudioSecurity
+import pro.devapp.walkietalkiek.engine.RecordedBurst
 import pro.devapp.walkietalkiek.protocol.AudioCipher
 import timber.log.Timber
 import java.io.IOException
@@ -50,14 +51,23 @@ data class ChatMessage(
     val text: String,
     val incoming: Boolean,
     val timestampMs: Long,
-    val status: Status
+    val status: Status,
+    /** Set for a saved push-to-talk recording shown in the chat; [text] is empty then. */
+    val voice: VoiceClip? = null,
+    val kind: Kind = Kind.TEXT
 ) {
+    /** Stored by ordinal: only ever append. The key entries carry no text and never the key itself. */
+    enum class Kind { TEXT, KEY_SENT, KEY_RECEIVED }
+
     /**
      * Stored by ordinal: only ever append. Outgoing: SENT (handed to the link) -> DELIVERED (the
      * other device has it) -> READ (they opened the chat). Incoming: RECEIVED (unread) -> READ.
      */
     enum class Status { SENDING, DELIVERED, FAILED, RECEIVED, SENT, READ }
 }
+
+/** A saved push-to-talk recording: the file in the recordings folder and how long it is. */
+data class VoiceClip(val file: String, val durationMs: Long)
 
 /** A message from the other device, for notifications. */
 data class IncomingText(val from: String, val text: String)
@@ -68,7 +78,18 @@ data class Transmission(
     /** true = this phone talked, false = the other device did. */
     val outgoing: Boolean,
     val startedAtMs: Long,
-    val durationMs: Long
+    val durationMs: Long,
+    /** Who it was with: the contact's key and name (blank when unknown). */
+    val peerKey: String = "",
+    val peerName: String = ""
+)
+
+/** One chat in the conversation list: a contact, its last message and how many are unread. */
+data class Conversation(
+    val key: String,
+    val name: String,
+    val last: ChatMessage?,
+    val unread: Int
 )
 
 /** An unknown device that proved its identity and asked to connect. The user accepts or declines. */
@@ -90,6 +111,9 @@ sealed interface LinkNotice {
     data class RemovedByPeer(val name: String) : LinkNotice
     data object PortInUse : LinkNotice
     data object NotConnected : LinkNotice
+
+    /** Connected, but the end-to-end key is missing: still setting up, or the other phone is an older version. */
+    data object ChatNotSecure : LinkNotice
 }
 
 /**
@@ -105,7 +129,8 @@ class LinkRepository(
     private val tones: TonePlayer,
     private val routes: AudioRouteManager,
     private val database: LinkDatabase,
-    private val audioSecrets: AudioSecretStore
+    private val audioSecrets: AudioSecretStore,
+    private val recordings: RecordingStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -131,6 +156,14 @@ class LinkRepository(
     val state: StateFlow<LinkState> get() = engine.state
 
     // ------------------------------------------------------------------ audio encryption
+
+    val recordAudio: StateFlow<Boolean> = prefs.recordAudio
+    fun setRecordAudio(value: Boolean) = prefs.setRecordAudio(value)
+
+    /** True while the built-in shared passphrase is in use (nobody set their own). */
+    val usingDefaultAudioKey: StateFlow<Boolean> = audioSecrets.passphrase
+        .map { it == DEFAULT_AUDIO_PASSPHRASE }
+        .stateIn(scope, SharingStarted.Eagerly, true)
 
     val audioEncryptionEnabled: StateFlow<Boolean> = audioSecrets.enabled
     val audioPassphrase: StateFlow<String> = audioSecrets.passphrase
@@ -217,30 +250,67 @@ class LinkRepository(
         }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** Talk history with the paired device, newest first. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val history: StateFlow<List<Transmission>> = peerKeys
-        .flatMapLatest { key ->
-            if (key == null) flowOf(emptyList())
-            else database.transmissions().observe(key, MAX_HISTORY).map { rows ->
-                rows.map { Transmission(it.rowId, it.outgoing, it.startedAtMs, it.durationMs) }
+    /** Talks with everyone, newest first. Names follow the contact list; removed contacts keep the name they had. */
+    val history: StateFlow<List<Transmission>> =
+        combine(prefs.contacts, database.transmissions().observeAll(MAX_HISTORY)) { contacts, rows ->
+            val names = contactNames(contacts)
+            rows.map {
+                Transmission(it.rowId, it.outgoing, it.startedAtMs, it.durationMs, it.peerKey, names[it.peerKey] ?: it.peerName.ifBlank { shortKey(it.peerKey) })
             }
+        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Every contact that has a key, plus anyone with saved messages, newest conversation first. */
+    val conversations: StateFlow<List<Conversation>> =
+        combine(prefs.contacts, database.messages().observeRecent(MAX_ALL_MESSAGES)) { contacts, rows ->
+            val names = contactNames(contacts)
+            val byKey = rows.groupBy { it.peerKey }
+            (names.keys + byKey.keys).map { key ->
+                val msgs = byKey[key].orEmpty()
+                Conversation(
+                    key = key,
+                    name = names[key] ?: shortKey(key),
+                    last = msgs.firstOrNull()?.toChat(),
+                    unread = msgs.count { it.incoming && it.status == ChatMessage.Status.RECEIVED.ordinal }
+                )
+            }.sortedByDescending { it.last?.timestampMs ?: 0L }
+        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** The chat with one contact (any contact, connected or not). */
+    fun messagesWith(key: String): kotlinx.coroutines.flow.Flow<List<ChatMessage>> =
+        combine(
+            database.messages().observe(key, MAX_MESSAGES),
+            database.transmissions().observeWithAudio(key, MAX_MESSAGES)
+        ) { texts, talks ->
+            val voices = talks.mapNotNull { t ->
+                val file = t.audioFile ?: return@mapNotNull null
+                // Negative ids cannot clash with message ids.
+                ChatMessage(-t.rowId - 1, "", !t.outgoing, t.startedAtMs, ChatMessage.Status.READ, VoiceClip(file, t.durationMs))
+            }
+            (texts.map { it.toChat() } + voices).sortedBy { it.timestampMs }
         }
-        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private fun contactNames(contacts: List<SavedPeer>): Map<String, String> =
+        contacts.mapNotNull { c -> c.keyHex?.let { it to (c.name?.takeIf(String::isNotBlank) ?: shortKey(it)) } }.toMap()
+
+    private fun shortKey(key: String): String =
+        if (key.isBlank()) "" else runCatching { Identity.fingerprint(Identity.fromHex(key)) }.getOrDefault(key.take(8))
 
     /** True while the chat screen is on screen and the app is in the foreground. */
     val chatVisible = MutableStateFlow(false)
 
     /** Received messages that have not been seen yet (drives the badge). */
-    val unreadCount: StateFlow<Int> = messages
-        .map { list -> list.count { it.incoming && it.status == ChatMessage.Status.RECEIVED } }
+    val unreadCount: StateFlow<Int> = conversations
+        .map { list -> list.sumOf { it.unread } }
         .stateIn(scope, SharingStarted.Eagerly, 0)
 
+    /** The conversation currently open on screen (a contact's key), or null on the list. */
+    val openChat = MutableStateFlow<String?>(null)
+
     init {
-        // Looking at the chat marks incoming messages as read, including ones that arrive meanwhile.
+        // Looking at a chat marks its incoming messages as read, including ones that arrive meanwhile.
         scope.launch {
-            combine(chatVisible, unreadCount) { visible, unread -> visible && unread > 0 }
-                .collect { if (it) markAllRead() }
+            combine(chatVisible, openChat, unreadCount) { visible, key, unread -> if (visible && unread > 0) key else null }
+                .collect { key -> if (key != null) markRead(key) }
         }
     }
 
@@ -399,12 +469,11 @@ class LinkRepository(
     fun myCard(host: String): ContactCard =
         ContactCard(prefs.deviceName.value, host, ProtocolInfo.DEFAULT_PORT, Identity.toHex(identity.publicKey))
 
-    /** Deletes the chat and talk history with the paired device. */
+    /** Deletes the talk history and the saved voice recordings. Text chats are kept. */
     fun clearHistory() {
-        val key = peerKey ?: return
         scope.launch(Dispatchers.IO) {
-            database.messages().clear(key)
-            database.transmissions().clear(key)
+            recordings.delete(database.transmissions().audioFiles())
+            database.transmissions().clearAll()
         }
     }
 
@@ -426,11 +495,57 @@ class LinkRepository(
         if (trimmed.isEmpty()) return false
         val id = engine.sendText(trimmed)
         if (id == null) {
-            notice(LinkNotice.NotConnected)
+            notice(if (engine.state.value is LinkState.Connected) LinkNotice.ChatNotSecure else LinkNotice.NotConnected)
             return false
         }
         addMessage(ChatMessage(id, trimmed, incoming = false, System.currentTimeMillis(), ChatMessage.Status.SENT))
         return true
+    }
+
+    // ------------------------------------------------------------------ end-to-end chat and key sharing
+
+    /** The end-to-end code of the current connection (same on both phones), or null when not connected or not ready. */
+    val chatCode: StateFlow<String?> = engine.state
+        .map { (it as? LinkState.Connected)?.chatCode }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val _keyOffers = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Contacts (by key) that offered their audio passphrase and are waiting for an answer. Kept in memory only. */
+    val keyOffered: StateFlow<Set<String>> = _keyOffers
+        .map { it.keys }
+        .stateIn(scope, SharingStarted.Eagerly, emptySet())
+
+    /** True if there is a passphrase that could be shared. */
+    val canShareAudioKey: StateFlow<Boolean> = audioSecrets.passphrase
+        .map { it.length >= AudioCipher.MIN_PASSPHRASE && it != DEFAULT_AUDIO_PASSPHRASE }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** Sends the audio passphrase to the connected contact, inside the end-to-end encrypted chat. */
+    fun shareAudioKey(): Boolean {
+        val passphrase = audioSecrets.passphrase.value
+        if (passphrase.length < AudioCipher.MIN_PASSPHRASE || passphrase == DEFAULT_AUDIO_PASSPHRASE) return false
+        val sent = engine.sendAudioKey(passphrase)
+        if (!sent) {
+            notice(if (engine.state.value is LinkState.Connected) LinkNotice.ChatNotSecure else LinkNotice.NotConnected)
+            return false
+        }
+        val now = System.currentTimeMillis()
+        addMessage(ChatMessage(-now, "", incoming = false, now, ChatMessage.Status.SENT, kind = ChatMessage.Kind.KEY_SENT))
+        return true
+    }
+
+    /** Uses the passphrase a contact offered and turns audio encryption on. */
+    fun acceptAudioKey(contactKey: String) {
+        val passphrase = _keyOffers.value[contactKey] ?: return
+        audioSecrets.setPassphrase(passphrase)
+        audioSecrets.setEnabled(true)
+        _keyOffers.value = _keyOffers.value - contactKey
+    }
+
+    fun dismissAudioKey(contactKey: String) {
+        _keyOffers.value = _keyOffers.value - contactKey
     }
 
     fun setDeviceName(name: String) = prefs.setDeviceName(name)
@@ -453,20 +568,13 @@ class LinkRepository(
         scope.launch { prefs.deviceName.collect(engine::setDisplayName) }
         scope.launch { prefs.speakerEnabled.collect { routes.speakerEnabled = it } }
         scope.launch { prefs.discoverable.collect { engine.discoverable = it } }
+        scope.launch { prefs.recordAudio.collect { engine.recordAudio = it } }
+        scope.launch { engine.bursts.collect(::onBurst) }
         scope.launch { networkChanges.debounce(NETWORK_DEBOUNCE_MS).collect { engine.onNetworkChanged() } }
         scope.launch {
             var previous: FloorState = FloorState.Idle
-            var burstStartedAt = 0L
             engine.state.collect { state ->
                 val floor = (state as? LinkState.Connected)?.floor ?: FloorState.Idle
-                // Remember who talked and for how long.
-                val wasTalking = previous is FloorState.Talking
-                val wasListening = previous is FloorState.Listening
-                val isTalking = floor is FloorState.Talking
-                val isListening = floor is FloorState.Listening
-                if ((!wasTalking && isTalking) || (!wasListening && isListening)) burstStartedAt = System.currentTimeMillis()
-                if (wasTalking && !isTalking) recordTransmission(outgoing = true, startedAtMs = burstStartedAt)
-                if (wasListening && !isListening) recordTransmission(outgoing = false, startedAtMs = burstStartedAt)
                 when {
                     previous is FloorState.Requesting && floor is FloorState.Talking -> tones.playTalkPermit()
                     previous is FloorState.Listening && floor == FloorState.Idle -> tones.playRoger()
@@ -498,9 +606,22 @@ class LinkRepository(
             }
             is LinkEvent.TextReceived -> {
                 addMessage(
-                    ChatMessage(event.messageId, event.text, incoming = true, System.currentTimeMillis(), ChatMessage.Status.RECEIVED)
+                    ChatMessage(event.messageId, event.text, incoming = true, System.currentTimeMillis(), ChatMessage.Status.RECEIVED),
+                    event.from.keyHex
                 )
                 _incoming.tryEmit(IncomingText(event.from.displayName, event.text))
+            }
+            is LinkEvent.AudioKeyReceived -> {
+                val phrase = event.passphrase.trim()
+                // Only from a trusted contact (the engine only connects to one) and only a sane passphrase.
+                if (phrase.length in AudioCipher.MIN_PASSPHRASE..MAX_SHARED_PASSPHRASE) {
+                    _keyOffers.value = _keyOffers.value + (event.peer.keyHex to phrase)
+                    val now = System.currentTimeMillis()
+                    addMessage(
+                        ChatMessage(-now, "", incoming = true, now, ChatMessage.Status.RECEIVED, kind = ChatMessage.Kind.KEY_RECEIVED),
+                        event.peer.keyHex
+                    )
+                }
             }
             is LinkEvent.TextDelivered -> setOutgoing(event.messageId, ChatMessage.Status.DELIVERED)
             is LinkEvent.TextRead -> setOutgoing(event.messageId, ChatMessage.Status.READ)
@@ -537,14 +658,15 @@ class LinkRepository(
     }
 
     /** The user is looking at the chat: everything received so far counts as read, and the peer is told. */
-    fun markAllRead() {
-        val key = peerKey ?: return
+    fun markRead(key: String) {
+        val connectedKey = peerKey
         scope.launch(Dispatchers.IO) {
             val dao = database.messages()
             val ids = dao.unreadIds(key, ChatMessage.Status.RECEIVED.ordinal)
             if (ids.isEmpty()) return@launch
             dao.markIncomingRead(key, ChatMessage.Status.RECEIVED.ordinal, ChatMessage.Status.READ.ordinal)
-            ids.forEach { engine.sendRead(it) }
+            // Only the selected contact can be told; the others are not connected.
+            if (key == connectedKey) ids.forEach { engine.sendRead(it) }
         }
     }
 
@@ -553,8 +675,8 @@ class LinkRepository(
         if (saved.name != name) prefs.savePeer(saved.copy(name = name))
     }
 
-    private fun addMessage(message: ChatMessage) {
-        val key = peerKey ?: return
+    private fun addMessage(message: ChatMessage, forKey: String? = null) {
+        val key = forKey ?: peerKey ?: return
         scope.launch(Dispatchers.IO) {
             database.messages().insert(
                 MessageEntity(
@@ -563,7 +685,8 @@ class LinkRepository(
                     text = message.text,
                     incoming = message.incoming,
                     timestampMs = message.timestampMs,
-                    status = message.status.ordinal
+                    status = message.status.ordinal,
+                    kind = message.kind.ordinal
                 )
             )
         }
@@ -575,12 +698,23 @@ class LinkRepository(
         }
     }
 
-    private fun recordTransmission(outgoing: Boolean, startedAtMs: Long) {
-        val key = peerKey ?: return
-        val duration = System.currentTimeMillis() - startedAtMs
-        if (duration < MIN_RECORDED_MS) return
+    /** A push-to-talk burst ended: log it, and keep its audio so it shows up in the conversation. */
+    private fun onBurst(burst: RecordedBurst) {
+        if (burst.durationMs < MIN_RECORDED_MS) return
+        val name = prefs.contacts.value.firstOrNull { it.keyHex == burst.peerKey }?.name?.takeIf(String::isNotBlank)
+            ?: (engine.state.value as? LinkState.Connected)?.peer?.takeIf { it.keyHex == burst.peerKey }?.displayName.orEmpty()
         scope.launch(Dispatchers.IO) {
-            database.transmissions().insert(TransmissionEntity(peerKey = key, outgoing = outgoing, startedAtMs = startedAtMs, durationMs = duration))
+            val file = burst.frames?.takeIf { it.isNotEmpty() }?.let(recordings::save)
+            database.transmissions().insert(
+                TransmissionEntity(
+                    peerKey = burst.peerKey,
+                    outgoing = burst.outgoing,
+                    startedAtMs = burst.startedAtMs,
+                    durationMs = burst.durationMs,
+                    peerName = name,
+                    audioFile = file
+                )
+            )
         }
     }
 
@@ -589,7 +723,8 @@ class LinkRepository(
         text = text,
         incoming = incoming,
         timestampMs = timestampMs,
-        status = ChatMessage.Status.entries[status.coerceIn(0, ChatMessage.Status.entries.lastIndex)]
+        status = ChatMessage.Status.entries[status.coerceIn(0, ChatMessage.Status.entries.lastIndex)],
+        kind = ChatMessage.Kind.entries[kind.coerceIn(0, ChatMessage.Kind.entries.lastIndex)]
     )
 
     /** Repeated connection-level notices (e.g. a forgotten peer that keeps dialing) are rate-limited. */
@@ -607,6 +742,8 @@ class LinkRepository(
 
     private companion object {
         const val MAX_MESSAGES = 500
+        const val MAX_SHARED_PASSPHRASE = 128
+        const val MAX_ALL_MESSAGES = 3000
         const val MAX_REQUESTS = 5
         const val DECLINE_QUIET_MS = 10 * 60 * 1000L
         const val MAX_HISTORY = 200

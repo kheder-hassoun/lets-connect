@@ -6,6 +6,9 @@ import pro.devapp.walkietalkiek.protocol.JitterBuffer
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicLong
 
+/** Longest burst kept: 5 minutes of 20 ms frames. */
+internal const val MAX_RECORDED_FRAMES = 15_000
+
 internal class AudioTarget(val host: String, val port: Int, val token: Int)
 
 /**
@@ -15,8 +18,14 @@ internal class AudioTarget(val host: String, val port: Int, val token: Int)
  */
 internal class AudioTransmitter(
     private val cipher: () -> AudioCipher? = { null },
+    /** Whether to keep this burst's frames (read when the burst begins). */
+    private val record: () -> Boolean = { false },
+    /** Called when a burst that went live ends: wall-clock start and end, and the frames if recorded. */
+    private val onFinished: (Long, Long, List<ByteArray>?) -> Unit = { _, _, _ -> },
     private val send: (ByteArray, String, Int) -> Unit
 ) {
+    private var recording: ArrayList<ByteArray>? = null
+    private var liveAtMs = 0L
     private val random = SecureRandom()
     private var burstCipher: AudioCipher? = null
     private var epoch = 0
@@ -43,11 +52,13 @@ internal class AudioTransmitter(
         // One cipher and one fresh random epoch for the whole burst (toggling mid-burst applies to the next one).
         burstCipher = cipher()
         epoch = random.nextInt()
+        recording = if (record()) ArrayList() else null
     }
 
     fun goLive(burstId: Int) = synchronized(lock) {
         if (!active || this.burstId != burstId) return
         live = true
+        liveAtMs = System.currentTimeMillis()
         while (pending.isNotEmpty()) sendFrame(pending.removeFirst(), 0)
     }
 
@@ -70,7 +81,9 @@ internal class AudioTransmitter(
             val packet = packet(marker, AudioPacket.FLAG_LAST)
             seq++
             repeat(END_MARKER_COPIES) { transmit(packet) }
+            onFinished(liveAtMs, System.currentTimeMillis(), recording)
         }
+        recording = null
         active = false
         live = false
         pending.clear()
@@ -84,6 +97,7 @@ internal class AudioTransmitter(
     }
 
     private fun sendFrame(payload: ByteArray, extraFlags: Int) {
+        recording?.let { if (it.size < MAX_RECORDED_FRAMES) it.add(payload) }
         val flags = extraFlags or (if (seq == 0) AudioPacket.FLAG_FIRST else 0)
         transmit(packet(payload, flags))
         seq++
@@ -117,8 +131,16 @@ internal class AudioReceiver(
     private val clock: () -> Long,
     private val cipher: () -> AudioCipher? = { null },
     /** Called (on the UDP thread) for every packet this phone cannot read. */
-    private val onUnreadable: () -> Unit = {}
+    private val onUnreadable: () -> Unit = {},
+    private val record: () -> Boolean = { false },
+    /** Called when a burst ends: wall-clock start and end, and the frames if recorded and readable. */
+    private val onFinished: (Long, Long, List<ByteArray>?) -> Unit = { _, _, _ -> }
 ) {
+    private val recLock = Any()
+    private var recording: ArrayList<ByteArray>? = null
+    private var recStartedMs = 0L
+    private var recUnreadable = false
+    private var recLastAudioMs = 0L
     private val noiseRandom = java.util.Random()
     private var noiseLast = 0f
     val jitter = JitterBuffer()
@@ -135,6 +157,14 @@ internal class AudioReceiver(
     val currentBurst: Int? get() = burstId
 
     fun begin(burstId: Int) {
+        finishRecording()
+        synchronized(recLock) {
+            recording = if (record()) ArrayList() else null
+            recStartedMs = System.currentTimeMillis()
+            recLastAudioMs = recStartedMs
+            recUnreadable = false
+            recActive = true
+        }
         jitter.reset(burstId)
         decoder = OpusFrameDecoder()
         drainDeadlineMs = null
@@ -149,9 +179,28 @@ internal class AudioReceiver(
     }
 
     fun stop() {
+        finishRecording()
         burstId = null
         jitter.reset(null)
         audioIo.stopPlayback()
+    }
+
+    private var recActive = false
+
+    /** Hands the finished burst to [onFinished] once. */
+    private fun finishRecording() {
+        val frames: List<ByteArray>?
+        val started: Long
+        val ended: Long
+        synchronized(recLock) {
+            if (!recActive) return
+            recActive = false
+            frames = if (recUnreadable) null else recording
+            started = recStartedMs
+            ended = recLastAudioMs
+            recording = null
+        }
+        onFinished(started, ended, frames)
     }
 
     fun onPacket(received: AudioPacket) {
@@ -167,11 +216,13 @@ internal class AudioReceiver(
         if (jitter.push(packet.burstId, packet.seq, packet.isLast, packet.payload)) {
             receivedPackets.incrementAndGet()
             lastAudioMs = clock()
+            synchronized(recLock) { recLastAudioMs = System.currentTimeMillis() }
         }
     }
 
     /** Replaces the payload by a marker that [nextFrame] plays as static, so a mismatch is audible, not silent. */
     private fun unreadable(received: AudioPacket): AudioPacket {
+        synchronized(recLock) { recUnreadable = true }
         onUnreadable()
         return AudioPacket(received.audioToken, received.burstId, received.seq, received.flags and AudioPacket.FLAG_ENCRYPTED.inv(), NOISE_MARKER)
     }
@@ -186,19 +237,28 @@ internal class AudioReceiver(
         return frame
     }
 
+    private fun keep(payload: ByteArray) = synchronized(recLock) {
+        recording?.let { if (it.size < MAX_RECORDED_FRAMES) it.add(payload) }
+    }
+
     private fun nextFrame(): ShortArray? {
         if (burstId == null) return null
         val d = decoder
         return when (val pull = jitter.pull()) {
             is JitterBuffer.Pull.Frame ->
                 if (pull.payload.contentEquals(NOISE_MARKER)) noiseFrame()
-                else runCatching { d.decode(pull.payload) }.getOrElse { ShortArray(AudioFormat.FRAME_SAMPLES) }
-            JitterBuffer.Pull.Conceal -> runCatching { d.conceal() }
-                .getOrElse { ShortArray(AudioFormat.FRAME_SAMPLES) }
-            JitterBuffer.Pull.End -> null
+                else {
+                    keep(pull.payload)
+                    runCatching { d.decode(pull.payload) }.getOrElse { ShortArray(AudioFormat.FRAME_SAMPLES) }
+                }
+            JitterBuffer.Pull.Conceal -> {
+                keep(ByteArray(0))
+                runCatching { d.conceal() }.getOrElse { ShortArray(AudioFormat.FRAME_SAMPLES) }
+            }
+            JitterBuffer.Pull.End -> { finishRecording(); null }
             JitterBuffer.Pull.Silence -> {
                 val deadline = drainDeadlineMs
-                if (deadline != null && clock() >= deadline) null else SILENCE
+                if (deadline != null && clock() >= deadline) { finishRecording(); null } else SILENCE
             }
         }
     }

@@ -202,6 +202,16 @@ class LinkPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_DISCOVERABLE, value).apply()
     }
 
+    private val _recordAudio = MutableStateFlow(prefs.getBoolean(KEY_RECORD_AUDIO, true))
+
+    /** Keep the push-to-talk audio (sent and received) in the conversation on this phone. */
+    val recordAudio: StateFlow<Boolean> = _recordAudio.asStateFlow()
+
+    fun setRecordAudio(value: Boolean) {
+        _recordAudio.value = value
+        prefs.edit().putBoolean(KEY_RECORD_AUDIO, value).apply()
+    }
+
     private val _speakerEnabled = MutableStateFlow(prefs.getBoolean(KEY_SPEAKER, true))
     val speakerEnabled: StateFlow<Boolean> = _speakerEnabled.asStateFlow()
 
@@ -283,6 +293,7 @@ class LinkPreferences(context: Context) {
         const val KEY_DEVICE_NAME = "device_name"
         const val KEY_SPEAKER = "speaker"
         const val KEY_DISCOVERABLE = "discoverable"
+        const val KEY_RECORD_AUDIO = "record_audio"
         const val KEY_ENABLED = "enabled"
         const val MAX_NAME = 40
     }

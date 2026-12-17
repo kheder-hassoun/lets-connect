@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
 private enum class Hair { NONE, SHORT, LONG, BUN, CAP, BEANIE, CURLY }
-private enum class Extra { NONE, GLASSES, SHADES, HEADPHONES, CAT_EARS, MUSTACHE, BLUSH }
+private enum class Extra { NONE, GLASSES, SHADES, HEADPHONES, CAT_EARS, MUSTACHE, BLUSH, BLUE_EYES }
 
 private class AvatarDef(
     val bgTop: Long,
@@ -58,7 +58,9 @@ private val AVATARS = listOf(
     AvatarDef(0xFFA855F7, 0xFFEC4899, 0xFFE0AC69, Hair.SHORT, 0xFFD1D5DB, Extra.MUSTACHE, 0xFF831843),
     AvatarDef(0xFF22C55E, 0xFFEAB308, 0xFFF1C27D, Hair.NONE, 0xFF000000, Extra.CAT_EARS, 0xFF1D4ED8),
     AvatarDef(0xFF3B82F6, 0xFF8B5CF6, 0xFF8D5524, Hair.CURLY, 0xFF111827, Extra.NONE, 0xFFE11D48),
-    AvatarDef(0xFFEF4444, 0xFFA855F7, 0xFFFFDBAC, Hair.LONG, 0xFFF59E0B, Extra.GLASSES, 0xFF111827)
+    AvatarDef(0xFFEF4444, 0xFFA855F7, 0xFFFFDBAC, Hair.LONG, 0xFFF59E0B, Extra.GLASSES, 0xFF111827),
+    // A young woman with golden hair and bright blue eyes.
+    AvatarDef(0xFFF9A8D4, 0xFF818CF8, 0xFFFBD5B5, Hair.LONG, 0xFFE9B85F, Extra.BLUE_EYES, 0xFF2563EB)
 )
 
 /** Number of avatars drawn here; must match `Avatars.COUNT` in the protocol module. */
@@ -125,6 +127,10 @@ private fun DrawScope.drawAvatar(d: AvatarDef) {
     }
 
     // Face.
+    if (d.extra == Extra.BLUE_EYES) {
+        drawPrettyFace(d, hair)
+        return
+    }
     if (d.extra == Extra.BLUSH) {
         drawCircle(Color(0xFFFB7185).copy(alpha = 0.45f), px(0.035f), at(0.38f, 0.53f))
         drawCircle(Color(0xFFFB7185).copy(alpha = 0.45f), px(0.035f), at(0.62f, 0.53f))
@@ -163,6 +169,57 @@ private fun DrawScope.drawAvatar(d: AvatarDef) {
         drawRoundRect(Color(0xFF111827), at(0.225f, 0.4f), sz(0.07f, 0.14f), CornerRadius(px(0.03f)))
         drawRoundRect(Color(0xFF111827), at(0.705f, 0.4f), sz(0.07f, 0.14f), CornerRadius(px(0.03f)))
     }
+}
+
+/** Face of the blue-eyed avatar: side locks and a swept fringe, big blue eyes with lashes, brows, blush and pink lips. */
+private fun DrawScope.drawPrettyFace(d: AvatarDef, hair: Color) {
+    val w = size.width
+    fun px(v: Float) = v * w
+    fun at(x: Float, y: Float) = Offset(px(x), px(y))
+    fun sz(a: Float, b: Float) = Size(px(a), px(b))
+    val lash = Color(0xFF2A1A12)
+    val hairShade = Color(hair.red * 0.78f, hair.green * 0.72f, hair.blue * 0.6f)
+
+    // Locks framing the face, and a side-swept fringe.
+    drawRoundRect(hair, at(0.265f, 0.3f), sz(0.055f, 0.36f), CornerRadius(px(0.03f)))
+    drawRoundRect(hair, at(0.68f, 0.3f), sz(0.055f, 0.36f), CornerRadius(px(0.03f)))
+    val fringe = Path().apply {
+        moveTo(px(0.29f), px(0.44f))
+        quadraticTo(px(0.36f), px(0.25f), px(0.52f), px(0.26f))
+        quadraticTo(px(0.66f), px(0.27f), px(0.71f), px(0.44f))
+        quadraticTo(px(0.62f), px(0.31f), px(0.45f), px(0.35f))
+        quadraticTo(px(0.35f), px(0.37f), px(0.29f), px(0.44f))
+        close()
+    }
+    drawPath(fringe, hair)
+    drawPath(fringe, hairShade, style = Stroke(px(0.006f)))
+
+    // Cheeks.
+    drawCircle(Color(0xFFFB7185).copy(alpha = 0.40f), px(0.04f), at(0.37f, 0.55f))
+    drawCircle(Color(0xFFFB7185).copy(alpha = 0.40f), px(0.04f), at(0.63f, 0.55f))
+
+    for (side in listOf(-1f, 1f)) {
+        val cx = 0.5f + side * 0.085f
+        val cy = 0.49f
+        // Brow.
+        drawArc(hairShade, if (side < 0) 205f else 215f, 120f, false, at(cx - 0.05f, cy - 0.09f), sz(0.10f, 0.07f), style = Stroke(px(0.012f), cap = StrokeCap.Round))
+        // Eye: white, blue iris with a darker rim, pupil and two highlights.
+        drawOval(Color.White, at(cx - 0.042f, cy - 0.03f), sz(0.084f, 0.06f))
+        drawCircle(Color(0xFF3B9BFF), px(0.028f), at(cx, cy))
+        drawCircle(Color(0xFF1D5FBF), px(0.028f), at(cx, cy), style = Stroke(px(0.005f)))
+        drawCircle(Color(0xFF3FB8FF).copy(alpha = 0.8f), px(0.014f), at(cx, cy + 0.01f))
+        drawCircle(Color(0xFF0B1B3A), px(0.0125f), at(cx, cy))
+        drawCircle(Color.White, px(0.008f), at(cx - 0.011f, cy - 0.011f))
+        drawCircle(Color.White.copy(alpha = 0.8f), px(0.004f), at(cx + 0.011f, cy + 0.012f))
+        // Upper lashes with a small flick at the outer corner.
+        drawArc(lash, 195f, 150f, false, at(cx - 0.044f, cy - 0.034f), sz(0.088f, 0.066f), style = Stroke(px(0.011f), cap = StrokeCap.Round))
+        drawLine(lash, at(cx + side * 0.043f, cy - 0.012f), at(cx + side * 0.058f, cy - 0.03f), px(0.009f), cap = StrokeCap.Round)
+    }
+
+    // Nose hint and lips.
+    drawArc(Color(0xFFE0A98A), 30f, 120f, false, at(0.475f, 0.55f), sz(0.05f, 0.04f), style = Stroke(px(0.008f), cap = StrokeCap.Round))
+    drawArc(Color(0xFFE11D5C), 15f, 150f, false, at(0.435f, 0.575f), sz(0.13f, 0.075f), style = Stroke(px(0.02f), cap = StrokeCap.Round))
+    drawArc(Color(0xFFFB7185), 40f, 100f, false, at(0.46f, 0.583f), sz(0.08f, 0.03f), style = Stroke(px(0.008f), cap = StrokeCap.Round))
 }
 
 /** All avatars in rows of four; the [selected] one is ringed. Tap one to choose it. */

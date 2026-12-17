@@ -103,10 +103,14 @@ private fun TransmissionRow(item: Transmission) {
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f)) {
             Text(
-                stringResource(if (item.outgoing) R.string.history_you else R.string.history_them),
-                style = MaterialTheme.typography.titleSmall
+                item.peerName.ifBlank { stringResource(R.string.history_unknown) },
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
-            Text(time, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(if (item.outgoing) R.string.history_outgoing else R.string.history_incoming) + " · " + time,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(formatDuration(item.durationMs), style = MaterialTheme.typography.titleSmall, color = tint)
     }

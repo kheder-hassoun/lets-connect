@@ -26,8 +26,8 @@ android {
         targetSdk = 35
         // The embedded NetBird library is built for arm64 only (see netbird-bridge/build.sh).
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 6
-        versionName = "2.0.0-alpha01"
+        versionCode = 7
+        versionName = "3.0.0"
 
         buildConfigField("String", "NETBIRD_SETUP_KEY", "\"${secret("netbird.setupKey", "NETBIRD_SETUP_KEY")}\"")
         buildConfigField("String", "NETBIRD_MANAGEMENT_URL", "\"${secret("netbird.managementUrl", "NETBIRD_MANAGEMENT_URL")}\"")

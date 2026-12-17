@@ -86,12 +86,20 @@ sealed interface LinkState {
     data class Connected(
         val peer: PeerInfo,
         val rttMs: Long?,
-        val floor: FloorState
+        val floor: FloorState,
+        /**
+         * The end-to-end encryption code of this connection (`A3F2 91C0 77DE`), identical on both phones.
+         * Null until the key exchange finished, or when the other phone cannot do it (an older version);
+         * chat messages are not sent or accepted without it.
+         */
+        val chatCode: String? = null
     ) : LinkState
 }
 
 sealed interface LinkEvent {
     data class TextReceived(val messageId: Long, val sentAtEpochMs: Long, val text: String, val from: PeerInfo) : LinkEvent
+    /** The connected contact offered its audio passphrase (received end-to-end encrypted). */
+    data class AudioKeyReceived(val peer: PeerInfo, val passphrase: String) : LinkEvent
     data class TextDelivered(val messageId: Long) : LinkEvent
     data class TextRead(val messageId: Long) : LinkEvent
     data class FloorFailed(val reason: FloorFailure) : LinkEvent

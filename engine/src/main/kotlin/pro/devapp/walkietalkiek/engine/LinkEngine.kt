@@ -26,6 +26,7 @@ import pro.devapp.walkietalkiek.protocol.AudioPacket
 import pro.devapp.walkietalkiek.protocol.Discovery
 import pro.devapp.walkietalkiek.protocol.ControlMessage
 import pro.devapp.walkietalkiek.protocol.FloorController
+import pro.devapp.walkietalkiek.protocol.ChatCipher
 import pro.devapp.walkietalkiek.protocol.FloorEffect
 import pro.devapp.walkietalkiek.protocol.FloorFailure
 import pro.devapp.walkietalkiek.protocol.FloorState
@@ -209,6 +210,14 @@ class LinkEngine(
 
     @Volatile private var audioCipher: AudioCipher? = null
 
+    /** Keep the Opus frames of each push-to-talk burst and report them in [bursts]. */
+    @Volatile var recordAudio = true
+
+    private val _bursts = MutableSharedFlow<RecordedBurst>(extraBufferCapacity = 16)
+
+    /** One entry per finished burst, sent or received, with its audio when [recordAudio] is on. */
+    val bursts: SharedFlow<RecordedBurst> = _bursts.asSharedFlow()
+
     /** Wall-clock time of the last packet that could not be read (wrong key or the other side differs). */
     @Volatile private var lastUnreadableMs = 0L
 
@@ -233,10 +242,19 @@ class LinkEngine(
     /** Returns the message id, or null if there is no connected peer. */
     fun sendText(text: String): Long? {
         val r = run ?: return null
-        if (_state.value !is LinkState.Connected) return null
+        // Never in the clear: without the end-to-end key there is nothing to send with.
+        if ((_state.value as? LinkState.Connected)?.chatCode == null) return null
         val id = textIds.incrementAndGet()
         r.post(Cmd.SendText(id, text))
         return id
+    }
+
+    /** Offers [passphrase] (the audio key) to the connected contact, encrypted end to end. False if that is not possible now. */
+    fun sendAudioKey(passphrase: String): Boolean {
+        val r = run ?: return false
+        if ((_state.value as? LinkState.Connected)?.chatCode == null) return false
+        r.post(Cmd.SendAudioKey(passphrase))
+        return true
     }
 
     /** Tells the peer that message [id] (sent by them) has been seen. No-op when not connected. */
@@ -268,6 +286,7 @@ class LinkEngine(
         class DialStatus(val state: LinkState?) : Cmd
         class SendText(val id: Long, val text: String) : Cmd
         class SendRead(val id: Long) : Cmd
+        class SendAudioKey(val passphrase: String) : Cmd
         class NotifyRemoved(val removedKey: ByteArray?) : Cmd
         data object ProfileChanged : Cmd
         data object Press : Cmd
@@ -286,6 +305,12 @@ class LinkEngine(
         var rttMs: Long? = null
         var lastPingSentMs: Long = 0L
         var pingId: Int = 0
+
+        /** This connection's one-off key pair for the end-to-end encrypted chat. */
+        val ephemeral = ChatCipher.Ephemeral.generate()
+
+        /** Set once the peer's signed key arrived and checked out; null = chat is not available. */
+        @Volatile var chat: ChatCipher? = null
     }
 
     private data class DialerInput(val config: PeerConfig?, val sessionActive: Boolean, val generation: Int)
@@ -301,13 +326,31 @@ class LinkEngine(
         private val kick = Channel<Unit>(Channel.CONFLATED)
         private val dialerInput = MutableStateFlow(DialerInput(peerConfig, false, 0))
 
-        val transmitter = AudioTransmitter(cipher = { audioCipher }) { bytes, host, port ->
+        val transmitter = AudioTransmitter(
+            cipher = { audioCipher },
+            record = { recordAudio },
+            onFinished = { start, end, frames -> emitBurst(true, start, end, frames) }
+        ) { bytes, host, port ->
             udp.send(bytes, host, port)
         }
-        val receiver = AudioReceiver(audioIo, clock, cipher = { audioCipher }, onUnreadable = {
-            lastUnreadableMs = System.currentTimeMillis()
-            _audioSecurity.value = AudioSecurity.MISMATCH
-        })
+        val receiver = AudioReceiver(
+            audioIo, clock, cipher = { audioCipher },
+            onUnreadable = {
+                lastUnreadableMs = System.currentTimeMillis()
+                _audioSecurity.value = AudioSecurity.MISMATCH
+            },
+            record = { recordAudio },
+            onFinished = { start, end, frames -> emitBurst(false, start, end, frames) }
+        )
+
+        /** The contact of the burst in progress, set when it begins (the receiver finishes on another thread). */
+        @Volatile private var burstPeer: PeerInfo? = null
+
+        /** The burst belongs to the connected contact; with no session there is nobody to file it under. */
+        private fun emitBurst(outgoing: Boolean, start: Long, end: Long, frames: List<ByteArray>?) {
+            val peer = burstPeer ?: return
+            _bursts.tryEmit(RecordedBurst(outgoing, peer.keyHex, start, end, frames))
+        }
 
         // Actor-confined state.
         private var session: Session? = null
@@ -371,9 +414,12 @@ class LinkEngine(
                 is Cmd.Frame -> onFrame(cmd.conn, cmd.message)
                 is Cmd.Closed -> onClosed(cmd.conn, cmd.cause)
                 is Cmd.DialStatus -> dialStatus = cmd.state
-                is Cmd.SendText -> session?.conn?.send(
-                    ControlMessage.Text(cmd.id, System.currentTimeMillis(), cmd.text)
-                )
+                is Cmd.SendText -> session?.let { s ->
+                    s.chat?.let { s.conn.send(it.seal(ControlMessage.Text(cmd.id, System.currentTimeMillis(), cmd.text))) }
+                }
+                is Cmd.SendAudioKey -> session?.let { s ->
+                    s.chat?.let { s.conn.send(it.seal(ControlMessage.AudioKeyShare(cmd.passphrase))) }
+                }
                 is Cmd.SendRead -> session?.conn?.send(ControlMessage.TextRead(cmd.id))
                 Cmd.ProfileChanged -> session?.let(::sendProfile)
                 is Cmd.NotifyRemoved -> session?.let { s ->
@@ -483,6 +529,8 @@ class LinkEngine(
             scope.launch { post(Cmd.Closed(conn, conn.closed.await())) }
             sendPing(s)
             sendProfile(s)
+            runCatching { s.conn.send(s.ephemeral.offer(identity, s.peer.identityKey)) }
+                .onFailure { log("key exchange offer failed: $it") }
             updateDialer()
             log("connected to $peer (dialed=${conn.dialedByLocal}, v${conn.handshake.version})")
         }
@@ -508,10 +556,11 @@ class LinkEngine(
             when (message) {
                 is ControlMessage.Ping -> conn.send(ControlMessage.Pong(message.id, message.sentAtNanos))
                 is ControlMessage.Pong -> s.rttMs = (clock() - message.echoedNanos / 1_000_000L).coerceAtLeast(0)
-                is ControlMessage.Text -> {
-                    conn.send(ControlMessage.TextAck(message.messageId))
-                    _events.tryEmit(LinkEvent.TextReceived(message.messageId, message.sentAtEpochMs, message.text, s.peer))
-                }
+                // Plain text is never accepted: chat only travels inside the end-to-end envelope.
+                is ControlMessage.Text -> log("ignored a plain text message from ${s.peer}")
+                is ControlMessage.AudioKeyShare -> log("ignored a plain audio key from ${s.peer}")
+                is ControlMessage.KeyExchange -> onKeyExchange(s, message)
+                is ControlMessage.Secure -> onSecure(s, message)
                 is ControlMessage.TextAck -> _events.tryEmit(LinkEvent.TextDelivered(message.messageId))
                 is ControlMessage.TextRead -> _events.tryEmit(LinkEvent.TextRead(message.messageId))
                 ControlMessage.ContactRemoved -> _events.tryEmit(LinkEvent.RemovedByPeer(s.peer))
@@ -522,6 +571,42 @@ class LinkEngine(
                 is ControlMessage.FloorDeny,
                 is ControlMessage.FloorRelease -> apply(s, s.floor.onMessage(message, clock()))
                 else -> Unit // HELLO/AUTH after handshake, or unknown types: ignore
+            }
+        }
+
+        private fun onKeyExchange(s: Session, message: ControlMessage.KeyExchange) {
+            if (s.chat != null) return // one exchange per connection
+            val cipher = try {
+                s.ephemeral.complete(identity, s.peer.identityKey, message)
+            } catch (e: Exception) {
+                null
+            }
+            if (cipher == null) {
+                log("key exchange with ${s.peer} refused")
+                return
+            }
+            s.chat = cipher
+            log("end-to-end chat ready with ${s.peer}, code ${cipher.code}")
+        }
+
+        private fun onSecure(s: Session, message: ControlMessage.Secure) {
+            val chat = s.chat ?: return
+            val inner = try {
+                chat.open(message)
+            } catch (e: Exception) {
+                null
+            } ?: run {
+                log("dropped an unreadable encrypted message from ${s.peer}")
+                return
+            }
+            when (inner) {
+                is ControlMessage.Text -> {
+                    s.conn.send(ControlMessage.TextAck(inner.messageId))
+                    _events.tryEmit(LinkEvent.TextReceived(inner.messageId, inner.sentAtEpochMs, inner.text, s.peer))
+                }
+                is ControlMessage.AudioKeyShare ->
+                    _events.tryEmit(LinkEvent.AudioKeyReceived(s.peer, inner.passphrase))
+                else -> Unit // only chat content travels in an envelope
             }
         }
 
@@ -574,6 +659,7 @@ class LinkEngine(
                 when (effect) {
                     is FloorEffect.Send -> s.conn.send(effect.message)
                     is FloorEffect.BeginCapture -> {
+                        burstPeer = s.peer
                         transmitter.begin(
                             effect.burstId,
                             AudioTarget(s.conn.remoteHost, s.conn.handshake.peerUdpPort, s.conn.handshake.peerAudioToken)
@@ -586,7 +672,7 @@ class LinkEngine(
                         runCatching { audioIo.stopCapture() }
                         transmitter.end(effect.burstId, effect.wasLive)
                     }
-                    is FloorEffect.BeginPlayback -> receiver.begin(effect.burstId)
+                    is FloorEffect.BeginPlayback -> { burstPeer = s.peer; receiver.begin(effect.burstId) }
                     FloorEffect.EndPlayback -> receiver.finish()
                     is FloorEffect.Failed -> _events.tryEmit(LinkEvent.FloorFailed(effect.reason))
                 }
@@ -600,7 +686,7 @@ class LinkEngine(
             val s = session
             val config = peerConfig
             _state.value = when {
-                s != null -> LinkState.Connected(s.peer, s.rttMs, s.floor.state)
+                s != null -> LinkState.Connected(s.peer, s.rttMs, s.floor.state, s.chat?.code)
                 config?.host != null -> dialStatus ?: LinkState.Connecting(config.host, 0)
                 else -> LinkState.Waiting(acceptNewPeers)
             }

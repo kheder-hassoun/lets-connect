@@ -390,9 +390,9 @@ fun StatusPill(state: LinkState, modifier: Modifier = Modifier) {
 fun SignalBars(rttMs: Long?, modifier: Modifier = Modifier) {
     val active = when {
         rttMs == null -> 0
-        rttMs < 60 -> 4
-        rttMs < 120 -> 3
-        rttMs < 250 -> 2
+        rttMs < 200 -> 4
+        rttMs < 500 -> 3 // same limits as the green/amber/red ping text on the Talk screen
+        rttMs <= 1000 -> 2
         else -> 1
     }
     val on = if (active >= 3) MaterialTheme.extra.success else if (active == 2) MaterialTheme.extra.warning else MaterialTheme.colorScheme.error
@@ -436,7 +436,7 @@ fun PeerAvatar(name: String, modifier: Modifier = Modifier, size: Int = 48, keyH
         keyHex == ME_KEY -> choices.me
         keyHex != null -> choices.contacts[keyHex]?.takeIf(pro.devapp.walkietalkiek.protocol.Avatars::isValid)
             ?: pro.devapp.walkietalkiek.protocol.Avatars.forKey(keyHex)
-        else -> (name.hashCode() and Int.MAX_VALUE) % pro.devapp.walkietalkiek.protocol.Avatars.COUNT
+        else -> (name.hashCode() and Int.MAX_VALUE) % pro.devapp.walkietalkiek.protocol.Avatars.DEFAULT_POOL
     }
     AvatarArt(id, size.dp, modifier.clip(CircleShape))
 }

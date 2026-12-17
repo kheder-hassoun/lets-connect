@@ -66,6 +66,8 @@ class AvatarsTest {
         assertEquals(Avatars.forKey(key), Avatars.forKey(key))
         repeat(50) { assertEquals(true, Avatars.isValid(Avatars.forKey(Identity.toHex(Identity.generate().publicKey)))) }
         assertEquals(false, Avatars.isValid(Avatars.COUNT))
+        assertEquals(true, Avatars.isValid(12)) // choose-only avatar
+        repeat(50) { assertEquals(true, Avatars.forKey(Identity.toHex(Identity.generate().publicKey)) < Avatars.DEFAULT_POOL) }
         assertEquals(false, Avatars.isValid(-1))
     }
 }

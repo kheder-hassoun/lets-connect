@@ -19,13 +19,20 @@ import javax.crypto.spec.GCMParameterSpec
  * AES-GCM key that lives in the Android Keystore (like the device identity), so the plain text
  * is never written to disk and cannot be restored onto another phone.
  */
+/**
+ * The passphrase every install starts with, so audio is encrypted from the first call and two fresh
+ * phones can already hear each other. It is public (it is in the app), so it only keeps casual
+ * listeners out: people who want privacy set their own and share it in the chat.
+ */
+const val DEFAULT_AUDIO_PASSPHRASE = "shared-key-with-friend"
+
 class AudioSecretStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
+    private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, true))
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
-    /** Empty when none is set. */
+    /** The saved one, or [DEFAULT_AUDIO_PASSPHRASE] when none was ever saved. Never empty. */
     private val _passphrase = MutableStateFlow(load())
     val passphrase: StateFlow<String> = _passphrase.asStateFlow()
 
@@ -36,7 +43,7 @@ class AudioSecretStore(context: Context) {
 
     fun setPassphrase(value: String) {
         val cleaned = value.trim()
-        _passphrase.value = cleaned
+        _passphrase.value = cleaned.ifEmpty { DEFAULT_AUDIO_PASSPHRASE }
         val editor = prefs.edit()
         if (cleaned.isEmpty()) {
             editor.remove(KEY_SECRET).remove(KEY_IV)
@@ -50,14 +57,14 @@ class AudioSecretStore(context: Context) {
     }
 
     private fun load(): String {
-        val secret = prefs.getString(KEY_SECRET, null) ?: return ""
-        val iv = prefs.getString(KEY_IV, null) ?: return ""
+        val secret = prefs.getString(KEY_SECRET, null) ?: return DEFAULT_AUDIO_PASSPHRASE
+        val iv = prefs.getString(KEY_IV, null) ?: return DEFAULT_AUDIO_PASSPHRASE
         return runCatching {
             val cipher = Cipher.getInstance(TRANSFORMATION).apply {
                 init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
             }
             String(cipher.doFinal(Base64.decode(secret, Base64.NO_WRAP)), Charsets.UTF_8)
-        }.onFailure { Timber.w(it, "audio passphrase could not be decrypted; ignoring it") }.getOrDefault("")
+        }.onFailure { Timber.w(it, "audio passphrase could not be decrypted; ignoring it") }.getOrDefault(DEFAULT_AUDIO_PASSPHRASE)
     }
 
     private fun key(): SecretKey {

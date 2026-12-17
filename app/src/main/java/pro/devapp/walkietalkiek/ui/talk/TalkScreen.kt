@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.NoEncryption
 import pro.devapp.walkietalkiek.engine.AudioSecurity
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Person
@@ -34,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -49,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +81,7 @@ import pro.devapp.walkietalkiek.netbird.NetBirdState
 import pro.devapp.walkietalkiek.protocol.FloorState
 import pro.devapp.walkietalkiek.ui.components.GlowSwitch
 import pro.devapp.walkietalkiek.ui.components.GraphMode
+import pro.devapp.walkietalkiek.ui.components.PeerAvatar
 import pro.devapp.walkietalkiek.ui.components.SignalBars
 import pro.devapp.walkietalkiek.ui.components.LinkGraph
 import pro.devapp.walkietalkiek.ui.components.MAX_SAMPLES
@@ -103,6 +107,7 @@ class TalkViewModel(
     val online = repository.enabled
     val speaker = repository.speakerEnabled
     val audioSecurity get() = repository.audioSecurity
+    val usingDefaultKey get() = repository.usingDefaultAudioKey
     val settings = settings.settings
 
     /** The other device is talking, or won the race: the button should shake. */
@@ -123,7 +128,7 @@ class TalkViewModel(
 }
 
 @Composable
-fun TalkScreen(onOnlineChange: (Boolean) -> Unit, onAddContact: () -> Unit, viewModel: TalkViewModel = koinViewModel()) {
+fun TalkScreen(onOnlineChange: (Boolean) -> Unit, onAddContact: () -> Unit, onOpenSettings: () -> Unit = {}, viewModel: TalkViewModel = koinViewModel()) {
     val state by viewModel.state.collectAsState()
     val peer by viewModel.peer.collectAsState()
     val online by viewModel.online.collectAsState()
@@ -132,6 +137,7 @@ fun TalkScreen(onOnlineChange: (Boolean) -> Unit, onAddContact: () -> Unit, view
     val latency by viewModel.latency.collectAsState()
     val netBirdState by viewModel.netBirdState.collectAsState()
     val audioSecurity by viewModel.audioSecurity.collectAsState()
+    val usingDefaultKey by viewModel.usingDefaultKey.collectAsState()
     val contacts by viewModel.contacts.collectAsState()
 
     var rejectTick by remember { mutableIntStateOf(0) }
@@ -152,6 +158,8 @@ fun TalkScreen(onOnlineChange: (Boolean) -> Unit, onAddContact: () -> Unit, view
         latency = latency,
         netBirdState = netBirdState,
         audioSecurity = audioSecurity,
+        onOpenSettings = onOpenSettings,
+        usingDefaultKey = usingDefaultKey,
         contacts = ContactPicker(
             items = contacts.map { ContactItem(it.id, it.name?.takeIf(String::isNotBlank) ?: it.host, it.host) },
             selectedId = peer?.id,
@@ -191,6 +199,8 @@ fun TalkContent(
     onSpeaker: (Boolean) -> Unit,
     netBirdState: NetBirdState? = null,
     audioSecurity: AudioSecurity = AudioSecurity.OFF,
+    onOpenSettings: () -> Unit = {},
+    usingDefaultKey: Boolean = false,
     contacts: ContactPicker = ContactPicker(),
     rejectTick: Int = 0,
     vibesPress: () -> Unit = {},
@@ -271,6 +281,14 @@ fun TalkContent(
         val landscape = maxWidth > maxHeight
 
         val lastLatency = latency.lastOrNull { it != null }
+        val linkTone = when (graphMode) {
+            GraphMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+            GraphMode.FAILED, GraphMode.RECONNECTING -> MaterialTheme.colorScheme.error
+            GraphMode.CONNECTING -> MaterialTheme.extra.warning
+            else -> MaterialTheme.extra.success
+        }
+        // The other device: its picture and name, under the status panel and above the talk button.
+        val contactCard: @Composable (Modifier) -> Unit = { m -> ContactRow(contacts, statusText, linkTone, m) }
         val header: @Composable (Modifier) -> Unit = { m ->
             StatusHeader(
                 modifier = m,
@@ -302,14 +320,12 @@ fun TalkContent(
                         }
                     )
                 ),
-                tone = when (graphMode) {
-                    GraphMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
-                    GraphMode.FAILED, GraphMode.RECONNECTING -> MaterialTheme.colorScheme.error
-                    GraphMode.CONNECTING -> MaterialTheme.extra.warning
-                    else -> MaterialTheme.extra.success
-                },
-                rttMs = lastLatency,
-                security = audioSecurity
+                tone = linkTone,
+                // The median of the last few pings, so one slow reply does not drop the bars.
+                rttMs = latency.filterNotNull().takeLast(5).sorted().let { if (it.isEmpty()) null else it[it.size / 2] },
+                security = audioSecurity,
+                onOpenSettings = onOpenSettings,
+                usingDefaultKey = usingDefaultKey
             )
         }
         val ptt: @Composable (Dp) -> Unit = { buttonSize ->
@@ -343,6 +359,7 @@ fun TalkContent(
                     verticalArrangement = Arrangement.spacedBy(Spacing.xl)
                 ) {
                     header(Modifier.fillMaxWidth())
+                    contactCard(Modifier.fillMaxWidth())
                     AudioOutputToggle(speaker, onSpeaker)
                 }
                 // Sized from the space it really has, so it can never reach into the panel.
@@ -356,6 +373,8 @@ fun TalkContent(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 header(Modifier.fillMaxWidth())
+                Spacer(Modifier.height(Spacing.sm))
+                contactCard(Modifier.fillMaxWidth())
                 // The button takes what is left under the panel (not a share of the whole screen), so a
                 // taller or shorter panel, or a small phone, can never push it into the panel.
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = Spacing.sm), contentAlignment = Alignment.Center) {
@@ -385,8 +404,19 @@ private fun StatusHeader(
     details: List<Detail>,
     tone: Color,
     rttMs: Long?,
-    security: AudioSecurity
+    security: AudioSecurity,
+    onOpenSettings: () -> Unit = {},
+    usingDefaultKey: Boolean = false
 ) {
+    var showLockInfo by rememberSaveable { mutableStateOf(false) }
+    if (showLockInfo) {
+        AudioLockDialog(
+            security = security,
+            usingDefaultKey = usingDefaultKey,
+            onOpenSettings = { showLockInfo = false; onOpenSettings() },
+            onDismiss = { showLockInfo = false }
+        )
+    }
     val color by animateColorAsState(tone, label = "statusTone")
     Surface(
         modifier,
@@ -409,23 +439,31 @@ private fun StatusHeader(
                     Text(networkText, style = MaterialTheme.typography.labelLarge, color = networkTone, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
-                if (security != AudioSecurity.OFF) {
-                    val lockColor = if (security == AudioSecurity.MISMATCH) MaterialTheme.colorScheme.error else MaterialTheme.extra.success
-                    Icon(
-                        if (security == AudioSecurity.MISMATCH) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                        contentDescription = stringResource(
-                            if (security == AudioSecurity.MISMATCH) R.string.talk_enc_mismatch else R.string.talk_enc_encrypted
-                        ),
-                        tint = lockColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.width(Spacing.md))
-                }
+                val broken = security != AudioSecurity.ON
+                Icon(
+                    when (security) {
+                        AudioSecurity.ON -> Icons.Rounded.Lock
+                        AudioSecurity.MISMATCH -> Icons.Rounded.LockOpen
+                        AudioSecurity.OFF -> Icons.Rounded.NoEncryption
+                    },
+                    contentDescription = stringResource(
+                        when (security) {
+                            AudioSecurity.ON -> R.string.talk_enc_encrypted
+                            AudioSecurity.MISMATCH -> R.string.talk_enc_mismatch
+                            AudioSecurity.OFF -> R.string.talk_enc_off
+                        }
+                    ),
+                    tint = if (broken) MaterialTheme.colorScheme.error else MaterialTheme.extra.success,
+                    modifier = Modifier
+                        .clickable(role = Role.Button) { showLockInfo = true }
+                        .padding(8.dp)
+                        .size(22.dp)
+                )
+                Spacer(Modifier.width(Spacing.md))
                 SignalBars(rttMs = if (online) rttMs else null, modifier = Modifier.size(width = 34.dp, height = 24.dp))
                 Spacer(Modifier.width(Spacing.lg))
                 GlowSwitch(checked = online)
             }
-            ContactRow(contacts, statusText, color)
             // Fixed-height slot: the warning takes the graph's place, so the panel never grows.
             Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
                 if (security == AudioSecurity.MISMATCH) {
@@ -512,30 +550,37 @@ data class ContactPicker(
     val onRemove: (String) -> Unit = {}
 )
 
-/** "Talking to [name] ▾" with the connection status of that contact; opens the contact list. */
+/** The other device as its own card: avatar, name, connection status. Tap it to switch or add a contact. */
 @Composable
-private fun ContactRow(picker: ContactPicker, statusText: String, statusTone: Color) {
+private fun ContactRow(picker: ContactPicker, statusText: String, statusTone: Color, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf<ContactItem?>(null) }
     val selected = picker.items.firstOrNull { it.id == picker.selectedId }
 
-    Box {
+    Box(modifier) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clip(MaterialTheme.shapes.extraLarge)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), MaterialTheme.shapes.extraLarge)
                 .clickable(role = Role.DropdownList) { if (picker.items.isEmpty()) picker.onAdd() else open = true }
                 .padding(horizontal = Spacing.md, vertical = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                if (selected == null) Icons.Rounded.PersonAdd else Icons.Rounded.Person,
-                null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.width(Spacing.sm))
+            if (selected == null) {
+                Box(
+                    Modifier.size(48.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.PersonAdd, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)) }
+            } else {
+                // A contact's id is its identity key (hex) once known, which also decides its avatar.
+                val key = selected.id.takeIf { it.length == 64 && it.all { c -> c.isDigit() || c in 'a'..'f' } }
+                Box(Modifier.border(2.dp, statusTone, CircleShape).padding(3.dp)) {
+                    PeerAvatar(selected.name, size = 42, keyHex = key)
+                }
+            }
+            Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(R.string.contact_picker_label),
@@ -544,15 +589,17 @@ private fun ContactRow(picker: ContactPicker, statusText: String, statusTone: Co
                 )
                 Text(
                     selected?.name ?: stringResource(R.string.contact_none),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
-            }
-            if (selected != null) {
-                Box(Modifier.size(8.dp).background(statusTone, CircleShape))
-                Spacer(Modifier.width(Spacing.sm))
-                Text(statusText, style = MaterialTheme.typography.labelMedium, color = statusTone, maxLines = 1)
-                Spacer(Modifier.width(Spacing.xs))
+                if (selected != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).background(statusTone, CircleShape))
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text(statusText, style = MaterialTheme.typography.labelMedium, color = statusTone, maxLines = 1)
+                    }
+                }
             }
             Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
