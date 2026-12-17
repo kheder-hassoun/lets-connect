@@ -6,6 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import pro.devapp.walkietalkiek.protocol.AudioCipher
 import pro.devapp.walkietalkiek.protocol.AudioPacket
+import pro.devapp.walkietalkiek.protocol.Discovery
 import pro.devapp.walkietalkiek.protocol.ControlMessage
 import pro.devapp.walkietalkiek.protocol.FloorController
 import pro.devapp.walkietalkiek.protocol.FloorEffect
@@ -76,6 +80,11 @@ class LinkEngine(
     var boundTcpPort: Int = -1
         private set
 
+    /** Bound UDP port while running (the discovery target in tests; real phones all use the default port). */
+    @Volatile
+    var boundUdpPort: Int = -1
+        private set
+
     @Volatile private var displayName: String = displayName
     @Volatile private var peerConfig: PeerConfig? = null
     @Volatile private var acceptNewPeers: Boolean = false
@@ -99,6 +108,7 @@ class LinkEngine(
             throw e
         }
         boundTcpPort = server.localPort
+        boundUdpPort = udp.localPort
         run = Running(transport, server, udp).also { it.launch() }
         log("engine started tcp=${server.localPort} udp=${udp.localPort} fp=$localFingerprint")
     }
@@ -109,6 +119,7 @@ class LinkEngine(
         run = null
         r.shutdown()
         boundTcpPort = -1
+        boundUdpPort = -1
         _state.value = LinkState.Stopped
         log("engine stopped")
     }
@@ -124,6 +135,43 @@ class LinkEngine(
     }
 
     @Volatile private var avatarId: Int = 0
+
+    /** Whether other phones may find this one. Off: discovery probes get no answer. */
+    @Volatile var discoverable: Boolean = true
+
+    private val discoveryReplies = MutableSharedFlow<Pair<String, Discovery.Reply>>(extraBufferCapacity = 64)
+    private val lastProbeAnswer = HashMap<String, Long>()
+
+    /**
+     * Asks each of [hosts] "who are you?" and collects the answers for about [listenMs]. Probes go out
+     * twice, because a UDP datagram can be lost and an idle NetBird peer needs a moment to wake up.
+     * Returns nothing when the engine is not running. Never includes this phone itself.
+     */
+    suspend fun discover(
+        hosts: List<String>,
+        listenMs: Long = 3_000L,
+        udpPort: Int = ProtocolInfo.DEFAULT_PORT
+    ): List<DiscoveredPeer> {
+        val r = run ?: return emptyList()
+        val nonce = random.nextInt()
+        val own = Identity.toHex(identity.publicKey)
+        val found = LinkedHashMap<String, DiscoveredPeer>()
+        coroutineScope {
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+                discoveryReplies.collect { (host, reply) ->
+                    if (reply.nonce != nonce) return@collect
+                    val peer = DiscoveredPeer(reply.key, reply.name, host, reply.tcpPort, reply.avatarId)
+                    if (peer.keyHex != own) found[peer.keyHex] = peer
+                }
+            }
+            repeat(2) {
+                withContext(Dispatchers.IO) { hosts.forEach { r.sendProbe(it, udpPort, nonce) } }
+                delay(listenMs / 2)
+            }
+            collector.cancel()
+        }
+        return found.values.toList()
+    }
 
     /** Which built-in avatar we use; the connected contact is told right away, others on connect. */
     fun setAvatar(id: Int) {
@@ -608,6 +656,32 @@ class LinkEngine(
             }
         }
 
+        fun sendProbe(host: String, port: Int, nonce: Int) {
+            runCatching { udp.send(Discovery.encodeProbe(nonce), host, port) }
+        }
+
+        private fun onDiscoveryDatagram(buffer: ByteArray, message: UdpMessage) {
+            when (val m = Discovery.decode(buffer, message.length)) {
+                is Discovery.Probe -> {
+                    if (!discoverable || !mayAnswer(message.host)) return
+                    val reply = Discovery.encodeReply(m.nonce, avatarId, boundTcpPort, identity.publicKey, displayName)
+                    runCatching { udp.send(reply, message.host, message.port) }
+                }
+                is Discovery.Reply -> discoveryReplies.tryEmit(message.host to m)
+                null -> Unit
+            }
+        }
+
+        /** One answer per source per 800 ms: a chatty or hostile peer cannot make us flood the network. */
+        private fun mayAnswer(host: String): Boolean = synchronized(lastProbeAnswer) {
+            val now = clock()
+            val last = lastProbeAnswer[host]
+            if (last != null && now - last < 800L) return false
+            if (lastProbeAnswer.size > 256) lastProbeAnswer.clear()
+            lastProbeAnswer[host] = now
+            true
+        }
+
         private fun udpLoop() {
             val buffer = ByteArray(AudioPacket.MAX_DATAGRAM + 64)
             while (scope.isActive) {
@@ -617,7 +691,11 @@ class LinkEngine(
                     if (udp.isClosed) return
                     continue
                 }
-                val packet = AudioPacket.decode(buffer, message.length) ?: continue
+                val packet = AudioPacket.decode(buffer, message.length)
+                if (packet == null) {
+                    onDiscoveryDatagram(buffer, message)
+                    continue
+                }
                 val token = activeAudioToken ?: continue
                 if (packet.audioToken != token) continue
                 receiver.onPacket(packet)

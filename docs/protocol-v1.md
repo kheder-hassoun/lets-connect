@@ -92,6 +92,21 @@ the one it uses, and the other phone remembers it per contact. Only a number tra
 A phone that has not chosen one uses an avatar derived from its identity key, and an index this version does not know
 is replaced by the one derived from the contact's key, so new avatars can be added later without breaking older phones.
 
+### Friend discovery (UDP, same port as audio)
+
+Two small datagrams on the audio UDP port, told apart from audio by their magic number `0x4C44` (audio is `0x4C43`):
+
+| Type | Layout |
+|---|---|
+| 1 PROBE | `u16 magic | u8 version=1 | u8 type=1 | u32 nonce` |
+| 2 REPLY | `u16 magic | u8 version=1 | u8 type=2 | u32 nonce | u16 avatarId | u16 tcpPort | 32 B identity key | u16 nameLength | name (UTF-8, at most 64 bytes)` |
+
+A phone that wants to find friends sends a PROBE to every peer address NetBird lists (twice, about 1.5 s apart) and
+collects REPLYs with the same nonce for about 3 s. A phone answers only while "Visible to others" is on, and at most once
+per 800 ms per source. A reply is a suggestion, not proof: the identity key in it is checked by the normal handshake on
+the first connection, so a forged reply can only create a contact that never connects. Adding a discovered phone then
+follows the usual rules (the other side sees a connection request). Older versions ignore these datagrams.
+
 ### Connection requests
 
 An unknown device that completes the handshake (so its key is proven) is answered with

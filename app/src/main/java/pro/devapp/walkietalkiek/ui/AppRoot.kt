@@ -51,6 +51,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Podcasts
 import pro.devapp.walkietalkiek.ui.contacts.ContactsScreen
+import pro.devapp.walkietalkiek.ui.contacts.DiscoverScreen
 import pro.devapp.walkietalkiek.ui.contacts.MyCodeScreen
 import pro.devapp.walkietalkiek.ui.components.PeerAvatar
 import androidx.compose.foundation.clickable
@@ -334,6 +335,7 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
                 overlay == "settings" -> "settings"
                 overlay == "profile" -> "profile"
                 overlay == "mycode" -> "mycode"
+                overlay == "discover" -> "discover"
                 else -> tab.name
             }
             AnimatedContent(targetState = screen, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { current ->
@@ -341,13 +343,14 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
                     "about" -> WithBackBar(onBack = { overlay = null }) { AboutContent() }
                     "profile" -> WithBackBar(onBack = { overlay = null }) { ProfileScreen(onShowMyCode = { overlay = "mycode" }) }
                     "mycode" -> WithBackBar(onBack = { overlay = null }) { MyCodeScreen() }
+                    "discover" -> WithBackBar(onBack = { overlay = null }) { DiscoverScreen(onDone = { overlay = null }) }
                     "settings" -> WithBackBar(onBack = { overlay = null }) {
                         SettingsScreen(onOpenAbout = { overlay = "about" })
                     }
                     Tab.TALK.name -> TalkScreen(onOnlineChange = setOnline, onAddContact = onAddContact)
                     Tab.CHAT.name -> ChatScreen()
                     Tab.HISTORY.name -> HistoryScreen()
-                    Tab.CONTACTS.name -> ContactsScreen(onAddContact = onAddContact, onShowMyCode = { overlay = "mycode" })
+                    Tab.CONTACTS.name -> ContactsScreen(onAddContact = onAddContact, onShowMyCode = { overlay = "mycode" }, onDiscover = { overlay = "discover" })
                     else -> SettingsScreen(onOpenAbout = { overlay = "about" })
                 }
             }

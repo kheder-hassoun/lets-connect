@@ -69,3 +69,41 @@ class AvatarsTest {
         assertEquals(false, Avatars.isValid(-1))
     }
 }
+
+class DiscoveryCodecTest {
+    private val key = ByteArray(32) { it.toByte() }
+
+    @Test
+    fun `probe round trips`() {
+        val bytes = Discovery.encodeProbe(0x12345678)
+        assertEquals(0x12345678, (Discovery.decode(bytes) as Discovery.Probe).nonce)
+    }
+
+    @Test
+    fun `reply round trips with a non latin name`() {
+        val bytes = Discovery.encodeReply(7, 11, 47100, key, "خالد")
+        val reply = Discovery.decode(bytes) as Discovery.Reply
+        assertEquals(7, reply.nonce)
+        assertEquals(11, reply.avatarId)
+        assertEquals(47100, reply.tcpPort)
+        assertEquals("خالد", reply.name)
+        assertEquals(key.toList(), reply.key.toList())
+    }
+
+    @Test
+    fun `a long name is cut on a character boundary`() {
+        val reply = Discovery.decode(Discovery.encodeReply(1, 0, 1, key, "é".repeat(100))) as Discovery.Reply
+        assertEquals(true, reply.name.toByteArray(Charsets.UTF_8).size <= Discovery.MAX_NAME_BYTES)
+        assertEquals(true, reply.name.all { it == 'é' })
+    }
+
+    @Test
+    fun `audio and junk are not discovery`() {
+        val audio = AudioPacket(1, 2, 3, 0, ByteArray(10)).encode()
+        assertEquals(null, Discovery.decode(audio))
+        assertEquals(null, Discovery.decode(ByteArray(3)))
+        assertEquals(null, Discovery.decode(Discovery.encodeProbe(1).copyOf(5)))
+        // a truncated reply must not throw
+        assertEquals(null, Discovery.decode(Discovery.encodeReply(1, 0, 1, key, "abc").copyOf(30)))
+    }
+}

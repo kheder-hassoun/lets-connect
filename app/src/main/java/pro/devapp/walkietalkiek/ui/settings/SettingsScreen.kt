@@ -136,6 +136,8 @@ class SettingsViewModel(
     val encryptionEnabled = repository.audioEncryptionEnabled
     val encryptionPassphrase = repository.audioPassphrase
     val encryptionCheckCode = repository.audioCheckCode
+    val discoverable = repository.discoverable
+    fun setDiscoverable(value: Boolean) = repository.setDiscoverable(value)
     fun setEncryption(enabled: Boolean) = repository.setAudioEncryption(enabled)
     fun saveEncryptionPassphrase(passphrase: String) = repository.setAudioPassphrase(passphrase)
 
@@ -168,6 +170,7 @@ interface SettingsActions {
     fun openAbout()
     fun setUseBuiltInNetBird(use: Boolean) {}
     fun setEncryption(enabled: Boolean) {}
+    fun setDiscoverable(value: Boolean) {}
     fun saveEncryptionPassphrase(passphrase: String) {}
     fun connectNetBird(setupKey: String) {}
     fun forgetNetBird() {}
@@ -206,6 +209,7 @@ fun SettingsScreen(
     val encEnabled by viewModel.encryptionEnabled.collectAsState()
     val encPassphrase by viewModel.encryptionPassphrase.collectAsState()
     val encCode by viewModel.encryptionCheckCode.collectAsState()
+    val discoverable by viewModel.discoverable.collectAsState()
     val context = LocalContext.current
     val actions = object : SettingsActions {
         override fun setDeviceName(name: String) = viewModel.setDeviceName(name)
@@ -214,6 +218,7 @@ fun SettingsScreen(
         override fun setTones(enabled: Boolean) = viewModel.setTones(enabled)
         override fun setVibration(enabled: Boolean) = viewModel.setVibration(enabled)
         override fun setEncryption(enabled: Boolean) = viewModel.setEncryption(enabled)
+        override fun setDiscoverable(value: Boolean) = viewModel.setDiscoverable(value)
         override fun saveEncryptionPassphrase(passphrase: String) = viewModel.saveEncryptionPassphrase(passphrase)
         override fun setThemeMode(mode: ThemeMode) = viewModel.setThemeMode(mode)
         override fun setThemeColor(color: ThemeColor) = viewModel.setThemeColor(color)
@@ -242,7 +247,7 @@ fun SettingsScreen(
             viewModel.netBird.forgetIdentity()
         }
     }
-    SettingsContent(settings, deviceName, peer, netBird, actions, EncryptionUi(encEnabled, encPassphrase, encCode))
+    SettingsContent(settings, deviceName, peer, netBird, actions, EncryptionUi(encEnabled, encPassphrase, encCode), discoverable)
 }
 
 /** Stateless so it can be rendered in previews and screenshot tests. */
@@ -254,7 +259,8 @@ fun SettingsContent(
     peer: SavedPeer?,
     netBird: NetBirdUi,
     actions: SettingsActions,
-    encryption: EncryptionUi = EncryptionUi()
+    encryption: EncryptionUi = EncryptionUi(),
+    discoverable: Boolean = true
 ) {
     var confirmForget by rememberSaveable { mutableStateOf(false) }
 
@@ -268,6 +274,16 @@ fun SettingsContent(
         ScreenHeader(stringResource(R.string.tab_settings))
 
         EncryptionSection(encryption, actions)
+
+        SettingsGroup(stringResource(R.string.discover_privacy_title)) {
+            SettingsRow(
+                title = stringResource(R.string.discover_visible),
+                subtitle = stringResource(R.string.discover_visible_body),
+                icon = Icons.Outlined.Visibility,
+                onClick = { actions.setDiscoverable(!discoverable) },
+                trailing = { Switch(checked = discoverable, onCheckedChange = null) }
+            )
+        }
 
         // Paired device
         if (peer != null) {

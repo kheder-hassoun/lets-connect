@@ -22,6 +22,7 @@ import pro.devapp.walkietalkiek.ui.MainViewModel
 import pro.devapp.walkietalkiek.ui.chat.ChatViewModel
 import pro.devapp.walkietalkiek.ui.contacts.AddContactViewModel
 import pro.devapp.walkietalkiek.ui.contacts.ContactsViewModel
+import pro.devapp.walkietalkiek.ui.contacts.DiscoverViewModel
 import pro.devapp.walkietalkiek.ui.onboarding.OnboardingViewModel
 import pro.devapp.walkietalkiek.ui.history.HistoryViewModel
 import pro.devapp.walkietalkiek.ui.profile.ProfileViewModel
@@ -58,6 +59,7 @@ private fun Module.viewModels() {
     viewModelOf(::MainViewModel)
     viewModelOf(::AddContactViewModel)
     viewModelOf(::ContactsViewModel)
+    viewModelOf(::DiscoverViewModel)
     viewModelOf(::OnboardingViewModel)
     viewModelOf(::TalkViewModel)
     viewModelOf(::ChatViewModel)

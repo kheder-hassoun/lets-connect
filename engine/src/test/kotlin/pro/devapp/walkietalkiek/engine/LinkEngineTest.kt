@@ -240,6 +240,41 @@ class LinkEngineTest {
     }
 
     @Test
+    fun `discovery finds a discoverable phone and never lists itself`() {
+        val a = engine(name = "alice")
+        val b = engine(name = "bob")
+        a.setAvatar(5)
+        a.start(); b.start()
+        try {
+            val found = runBlocking { b.discover(listOf("127.0.0.1"), listenMs = 600, udpPort = a.boundUdpPort) }
+            assertEquals(1, found.size)
+            assertEquals("alice", found[0].name)
+            assertEquals(a.boundTcpPort, found[0].port)
+            assertEquals(5, found[0].avatarId)
+            assertEquals(Identity.toHex(a.localPeerKey), found[0].keyHex)
+            // probing yourself finds nobody
+            assertEquals(0, runBlocking { b.discover(listOf("127.0.0.1"), listenMs = 600, udpPort = b.boundUdpPort) }.size)
+        } finally {
+            a.stop(); b.stop()
+        }
+    }
+
+    @Test
+    fun `a hidden phone does not answer discovery`() {
+        val a = engine(name = "alice")
+        val b = engine(name = "bob")
+        a.discoverable = false
+        a.start(); b.start()
+        try {
+            assertEquals(0, runBlocking { b.discover(listOf("127.0.0.1"), listenMs = 600, udpPort = a.boundUdpPort) }.size)
+            a.discoverable = true
+            assertEquals(1, runBlocking { b.discover(listOf("127.0.0.1"), listenMs = 2000, udpPort = a.boundUdpPort) }.size)
+        } finally {
+            a.stop(); b.stop()
+        }
+    }
+
+    @Test
     fun `pinned key mismatch is rejected by the dialer`() {
         val a = engine(name = "A")
         val b = engine(name = "B")

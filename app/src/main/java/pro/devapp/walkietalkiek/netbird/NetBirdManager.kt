@@ -146,6 +146,19 @@ class NetBirdManager(context: Context) {
         }
     }
 
+    /**
+     * Addresses of the other phones NetBird currently knows about (those your access policy lets you
+     * see). Empty when the tunnel is not up. Call off the main thread: it asks the Go client for its status.
+     */
+    suspend fun peerAddresses(): List<String> = withContext(Dispatchers.IO) {
+        val running = node ?: return@withContext emptyList()
+        runCatching { running.peersSummary() }.getOrDefault("")
+            .lineSequence()
+            .mapNotNull { line -> line.split('|').getOrNull(1)?.substringBefore('/')?.trim()?.takeIf { it.isNotEmpty() } }
+            .distinct()
+            .toList()
+    }
+
     /** The NetBird address, while online. */
     fun address(): String? = (state.value as? NetBirdState.Online)?.ip
 

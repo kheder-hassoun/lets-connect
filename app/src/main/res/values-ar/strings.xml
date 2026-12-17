@@ -340,4 +340,17 @@
     <string name="ob_profile_body">اختر اسمًا وصورة رمزية. سيراهما أصدقاؤك.</string>
     <string name="ob_name_label">اسمك</string>
     <string name="ob_use_default">استخدام الافتراضي</string>
+    <string name="discover_button">اكتشاف الأصدقاء</string>
+    <string name="discover_title">اكتشاف الأصدقاء</string>
+    <string name="discover_subtitle">الهواتف الظاهرة على شبكة NetBird الخاصة بك.</string>
+    <string name="discover_scanning">جارٍ البحث عن الأصدقاء…</string>
+    <string name="discover_unavailable_title">شغّل الاتصال أولاً</string>
+    <string name="discover_unavailable_body">يعمل الاكتشاف عبر NetBird المدمج. شغّل الاتصال وانتظر حتى يصبح متصلاً.</string>
+    <string name="discover_none_title">لم يتم العثور على أحد</string>
+    <string name="discover_none_body">يجب أن يكون الأصدقاء متصلين ويشغّلون التطبيق وظاهرين، وأن تسمح سياسة NetBird بذلك.</string>
+    <string name="discover_again">بحث مرة أخرى</string>
+    <string name="discover_added">تمت الإضافة</string>
+    <string name="discover_privacy_title">الخصوصية</string>
+    <string name="discover_visible">ظاهر للآخرين</string>
+    <string name="discover_visible_body">اسمح للهواتف على شبكة NetBird بالعثور عليك بالاسم والصورة الرمزية.</string>
 </resources>

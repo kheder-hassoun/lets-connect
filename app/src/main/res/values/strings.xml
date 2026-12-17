@@ -340,4 +340,17 @@
     <string name="ob_profile_body">Pick a name and an avatar. Your contacts see them.</string>
     <string name="ob_name_label">Your name</string>
     <string name="ob_use_default">Use default</string>
+    <string name="discover_button">Discover friends</string>
+    <string name="discover_title">Discover friends</string>
+    <string name="discover_subtitle">Phones on your NetBird network that are visible.</string>
+    <string name="discover_scanning">Looking for friends…</string>
+    <string name="discover_unavailable_title">Turn on the connection first</string>
+    <string name="discover_unavailable_body">Discovery works through the built-in NetBird. Switch the connection on and wait until it is online.</string>
+    <string name="discover_none_title">Nobody found</string>
+    <string name="discover_none_body">Friends must be online, running the app, visible, and allowed by your NetBird policy.</string>
+    <string name="discover_again">Scan again</string>
+    <string name="discover_added">Added</string>
+    <string name="discover_privacy_title">Privacy</string>
+    <string name="discover_visible">Visible to others</string>
+    <string name="discover_visible_body">Let phones on your NetBird network find you by name and avatar.</string>
 </resources>

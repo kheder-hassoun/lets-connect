@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import pro.devapp.walkietalkiek.core.settings.AppSettingsRepository
+import pro.devapp.walkietalkiek.engine.DiscoveredPeer
 import pro.devapp.walkietalkiek.engine.LinkEngine
 import pro.devapp.walkietalkiek.link.db.LinkDatabase
 import pro.devapp.walkietalkiek.link.db.MessageEntity
@@ -168,6 +169,25 @@ class LinkRepository(
     fun setOnboardingDone(value: Boolean) = prefs.setOnboardingDone(value)
     val deviceName: StateFlow<String> = prefs.deviceName
     val speakerEnabled: StateFlow<Boolean> = prefs.speakerEnabled
+
+    // ------------------------------------------------------------------ discovery
+
+    /** Whether other phones on the network may find this one. */
+    val discoverable: StateFlow<Boolean> = prefs.discoverable
+    fun setDiscoverable(value: Boolean) = prefs.setDiscoverable(value)
+
+    /**
+     * Asks the phones at [hosts] who they are. Returns the ones that answered, without those that are
+     * already contacts. Only works while the link engine is running.
+     */
+    suspend fun discover(hosts: List<String>): List<DiscoveredPeer> {
+        val known = contacts.value.mapNotNull { it.keyHex }.toSet()
+        return engine.discover(hosts).filter { it.keyHex !in known }
+    }
+
+    /** Adds a discovered phone as a contact. Its key is pinned, so the first connection is verified. */
+    fun addDiscovered(peer: DiscoveredPeer) =
+        addContact(ContactCard(name = peer.name, host = peer.host, port = peer.port, keyHex = peer.keyHex))
 
     /** The master switch (persisted). The service follows it; see [setEnabled]. */
     val enabled: StateFlow<Boolean> = prefs.enabled
@@ -432,6 +452,7 @@ class LinkRepository(
         }
         scope.launch { prefs.deviceName.collect(engine::setDisplayName) }
         scope.launch { prefs.speakerEnabled.collect { routes.speakerEnabled = it } }
+        scope.launch { prefs.discoverable.collect { engine.discoverable = it } }
         scope.launch { networkChanges.debounce(NETWORK_DEBOUNCE_MS).collect { engine.onNetworkChanged() } }
         scope.launch {
             var previous: FloorState = FloorState.Idle

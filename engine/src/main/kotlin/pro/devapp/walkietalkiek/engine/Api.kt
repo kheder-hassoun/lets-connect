@@ -45,6 +45,18 @@ data class PeerConfig(
     override fun hashCode(): Int = (host.hashCode() * 31 + port) * 31 + (pinnedKey?.contentHashCode() ?: 0)
 }
 
+/** A phone that answered a discovery probe. Nothing about it is verified until the first connection. */
+class DiscoveredPeer(
+    val identityKey: ByteArray,
+    val name: String,
+    val host: String,
+    val port: Int,
+    val avatarId: Int
+) {
+    val keyHex: String = Identity.toHex(identityKey)
+    val fingerprint: String = Identity.fingerprint(identityKey)
+}
+
 class PeerInfo(
     val identityKey: ByteArray,
     val displayName: String,

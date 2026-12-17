@@ -193,6 +193,15 @@ class LinkPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_ENABLED, value).apply()
     }
 
+    private val _discoverable = MutableStateFlow(prefs.getBoolean(KEY_DISCOVERABLE, true))
+    /** Other phones on the same NetBird network may find this one (name, avatar, public key). */
+    val discoverable: StateFlow<Boolean> = _discoverable.asStateFlow()
+
+    fun setDiscoverable(value: Boolean) {
+        _discoverable.value = value
+        prefs.edit().putBoolean(KEY_DISCOVERABLE, value).apply()
+    }
+
     private val _speakerEnabled = MutableStateFlow(prefs.getBoolean(KEY_SPEAKER, true))
     val speakerEnabled: StateFlow<Boolean> = _speakerEnabled.asStateFlow()
 
@@ -273,6 +282,7 @@ class LinkPreferences(context: Context) {
         const val KEY_PEER_NAME = "peer_name"
         const val KEY_DEVICE_NAME = "device_name"
         const val KEY_SPEAKER = "speaker"
+        const val KEY_DISCOVERABLE = "discoverable"
         const val KEY_ENABLED = "enabled"
         const val MAX_NAME = 40
     }

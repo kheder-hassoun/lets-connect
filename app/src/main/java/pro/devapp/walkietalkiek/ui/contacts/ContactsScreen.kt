@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material.icons.rounded.QrCode2
@@ -63,11 +64,11 @@ class ContactsViewModel(private val repository: LinkRepository) : ViewModel() {
 }
 
 @Composable
-fun ContactsScreen(onAddContact: () -> Unit, onShowMyCode: () -> Unit, viewModel: ContactsViewModel = koinViewModel()) {
+fun ContactsScreen(onAddContact: () -> Unit, onShowMyCode: () -> Unit, onDiscover: () -> Unit = {}, viewModel: ContactsViewModel = koinViewModel()) {
     val contacts by viewModel.contacts.collectAsState()
     val selected by viewModel.selected.collectAsState()
     val state by viewModel.state.collectAsState()
-    ContactsContent(contacts, selected?.id, state, viewModel::select, viewModel::remove, onAddContact, onShowMyCode)
+    ContactsContent(contacts, selected?.id, state, viewModel::select, viewModel::remove, onAddContact, onShowMyCode, onDiscover)
 }
 
 /** Everyone you can talk to. Tap one to talk to them. Stateless for previews and screenshot tests. */
@@ -79,7 +80,8 @@ fun ContactsContent(
     onSelect: (String) -> Unit,
     onRemove: (String) -> Unit,
     onAdd: () -> Unit,
-    onMyCode: () -> Unit = {}
+    onMyCode: () -> Unit = {},
+    onDiscover: () -> Unit = {}
 ) {
     var confirmRemove by remember { mutableStateOf<SavedPeer?>(null) }
 
@@ -107,6 +109,11 @@ fun ContactsContent(
                     Spacer(Modifier.width(Spacing.sm))
                     Text(stringResource(R.string.contact_add), maxLines = 1)
                 }
+            }
+            androidx.compose.material3.FilledTonalButton(onClick = onDiscover, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Icon(Icons.Rounded.Radar, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(Spacing.sm))
+                Text(stringResource(R.string.discover_button), maxLines = 1)
             }
         }
 
