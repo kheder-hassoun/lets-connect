@@ -57,6 +57,7 @@ class LinkService : Service() {
 
     /** Which transport the running link uses: null = not running. */
     private var runningOnNetBird: Boolean? = null
+    private val requestTone by lazy { RequestTone(this) }
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -137,8 +138,13 @@ class LinkService : Service() {
                 launch { repository.requestArrived.collect { notifications.notifyRequest(it) } }
                 launch {
                     repository.ringing.collect { peer ->
-                        if (peer == null) notifications.cancelIncomingCall()
-                        else notifications.notifyIncomingCall(repository.contactName(peer))
+                        if (peer == null) {
+                            notifications.cancelIncomingCall()
+                            requestTone.stop()
+                        } else {
+                            notifications.notifyIncomingCall(repository.contactName(peer))
+                            requestTone.start(repository.requestTone.value)
+                        }
                     }
                 }
                 launch {
@@ -227,6 +233,7 @@ class LinkService : Service() {
     }
 
     override fun onDestroy() {
+        requestTone.stop()
         netbird.disconnect()
         repository.goOffline()
         releaseLocks()
@@ -237,6 +244,7 @@ class LinkService : Service() {
     private fun shutdown() {
         bringUpJob?.cancel()
         runningOnNetBird = null
+        requestTone.stop()
         repository.goOffline()
         netbird.disconnect()
         releaseLocks()

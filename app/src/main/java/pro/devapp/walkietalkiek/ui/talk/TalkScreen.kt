@@ -1,5 +1,8 @@
 package pro.devapp.walkietalkiek.ui.talk
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.CompositionLocalProvider
@@ -685,7 +688,6 @@ private fun ContactRow(
     locked: Boolean = false
 ) {
     var open by remember { mutableStateOf(false) }
-    var confirmRemove by remember { mutableStateOf<ContactItem?>(null) }
     val selected = picker.items.firstOrNull { it.id == picker.selectedId }
 
     Box(modifier) {
@@ -741,53 +743,54 @@ private fun ContactRow(
                 Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            picker.items.forEach { item ->
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(item.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(item.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
-                    leadingIcon = {
-                        if (item.id == picker.selectedId) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
-                        else Spacer(Modifier.size(24.dp))
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = { open = false; confirmRemove = item }) {
-                            Icon(Icons.Rounded.Delete, stringResource(R.string.contact_remove), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
-                    onClick = {
-                        open = false
-                        picker.onSelect(item.id)
-                    }
-                )
-            }
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.contact_add_new)) },
-                leadingIcon = { Icon(Icons.Rounded.PersonAdd, null, tint = MaterialTheme.colorScheme.primary) },
-                onClick = {
-                    open = false
-                    picker.onAdd()
-                }
-            )
-        }
     }
 
-    confirmRemove?.let { item ->
-        AlertDialog(
-            onDismissRequest = { confirmRemove = null },
-            title = { Text(stringResource(R.string.contact_remove_title, item.name)) },
-            text = { Text(stringResource(R.string.contact_remove_body)) },
-            confirmButton = {
-                TextButton(onClick = { picker.onRemove(item.id); confirmRemove = null }) {
-                    Text(stringResource(R.string.contact_remove), color = MaterialTheme.colorScheme.error)
+    if (open) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { open = false }) {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 6.dp) {
+                Column(
+                    Modifier.padding(vertical = Spacing.lg),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(stringResource(R.string.contact_picker_label), style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(Spacing.md))
+                    Column(
+                        Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    ) {
+                        picker.items.forEach { item ->
+                            val isSelected = item.id == picker.selectedId
+                            val key = item.id.takeIf { it.length == 64 && it.all { c -> c.isDigit() || c in 'a'..'f' } }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.large)
+                                    .background(if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                                    .clickable { open = false; picker.onSelect(item.id) }
+                                    .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                PeerAvatar(item.name, size = 44, keyHex = key)
+                                Spacer(Modifier.width(Spacing.md))
+                                Text(
+                                    item.name,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                if (isSelected) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(Spacing.sm))
+                    TextButton(onClick = { open = false; picker.onAdd() }) {
+                        Icon(Icons.Rounded.PersonAdd, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(Spacing.sm))
+                        Text(stringResource(R.string.contact_add_new))
+                    }
                 }
-            },
-            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text(stringResource(R.string.contact_cancel)) } }
-        )
+            }
+        }
     }
 }

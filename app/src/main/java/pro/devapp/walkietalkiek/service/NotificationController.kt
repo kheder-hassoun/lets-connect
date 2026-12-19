@@ -180,6 +180,7 @@ class NotificationController(private val context: Context) {
             .addAction(R.drawable.ic_notif_off, context.getString(R.string.ring_decline), action(LinkService.ACTION_DECLINE_CALL, 9002))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
+            .setSilent(true) // the sound is the user's chosen request tone, played by the service
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

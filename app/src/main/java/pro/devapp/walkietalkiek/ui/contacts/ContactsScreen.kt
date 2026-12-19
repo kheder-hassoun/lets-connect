@@ -64,11 +64,11 @@ class ContactsViewModel(private val repository: LinkRepository) : ViewModel() {
 }
 
 @Composable
-fun ContactsScreen(onAddContact: () -> Unit, onShowMyCode: () -> Unit, onDiscover: () -> Unit = {}, viewModel: ContactsViewModel = koinViewModel()) {
+fun ContactsScreen(onAddContact: () -> Unit, onShowMyCode: () -> Unit, onDiscover: () -> Unit = {}, onOpenTalk: () -> Unit = {}, viewModel: ContactsViewModel = koinViewModel()) {
     val contacts by viewModel.contacts.collectAsState()
     val selected by viewModel.selected.collectAsState()
     val state by viewModel.state.collectAsState()
-    ContactsContent(contacts, selected?.id, state, viewModel::select, viewModel::remove, onAddContact, onShowMyCode, onDiscover)
+    ContactsContent(contacts, selected?.id, state, { id -> viewModel.select(id); onOpenTalk() }, viewModel::remove, onAddContact, onShowMyCode, onDiscover)
 }
 
 /** Everyone you can talk to. Tap one to talk to them. Stateless for previews and screenshot tests. */

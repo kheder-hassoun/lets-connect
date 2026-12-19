@@ -284,17 +284,20 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (overlay == null && !imeVisible) {
-                FloatingBottomBar(
-                    start = listOf(
-                        BarItem(Icons.AutoMirrored.Rounded.Chat, stringResource(R.string.tab_chat), tab == Tab.CHAT, unread) { tab = Tab.CHAT },
-                        BarItem(Icons.Rounded.History, stringResource(R.string.tab_history), tab == Tab.HISTORY) { tab = Tab.HISTORY }
-                    ),
-                    center = BarItem(Icons.Rounded.Podcasts, stringResource(R.string.tab_talk), tab == Tab.TALK) { tab = Tab.TALK },
-                    end = listOf(
-                        BarItem(Icons.Rounded.Group, stringResource(R.string.tab_contacts), tab == Tab.CONTACTS) { tab = Tab.CONTACTS },
-                        BarItem(Icons.Rounded.Settings, stringResource(R.string.tab_settings), tab == Tab.SETTINGS) { tab = Tab.SETTINGS }
+                // Same order on the screen in English and Arabic: Settings, History, Talk, Messages, Contacts.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    FloatingBottomBar(
+                        start = listOf(
+                            BarItem(Icons.Rounded.Settings, stringResource(R.string.tab_settings), tab == Tab.SETTINGS) { tab = Tab.SETTINGS },
+                            BarItem(Icons.Rounded.History, stringResource(R.string.tab_history), tab == Tab.HISTORY) { tab = Tab.HISTORY }
+                        ),
+                        center = BarItem(Icons.Rounded.Podcasts, stringResource(R.string.tab_talk), tab == Tab.TALK) { tab = Tab.TALK },
+                        end = listOf(
+                            BarItem(Icons.AutoMirrored.Rounded.Chat, stringResource(R.string.tab_chat), tab == Tab.CHAT, unread) { tab = Tab.CHAT },
+                            BarItem(Icons.Rounded.Group, stringResource(R.string.tab_contacts), tab == Tab.CONTACTS) { tab = Tab.CONTACTS }
+                        )
                     )
-                )
+                }
             }
         }
     ) { padding ->
@@ -351,7 +354,7 @@ private fun LinkedApp(viewModel: MainViewModel, onAddContact: () -> Unit) {
                     Tab.TALK.name -> TalkScreen(onOnlineChange = setOnline, onAddContact = onAddContact, onOpenSettings = { tab = Tab.SETTINGS })
                     Tab.CHAT.name -> ChatScreen()
                     Tab.HISTORY.name -> HistoryScreen()
-                    Tab.CONTACTS.name -> ContactsScreen(onAddContact = onAddContact, onShowMyCode = { overlay = "mycode" }, onDiscover = { overlay = "discover" })
+                    Tab.CONTACTS.name -> ContactsScreen(onAddContact = onAddContact, onShowMyCode = { overlay = "mycode" }, onDiscover = { overlay = "discover" }, onOpenTalk = { tab = Tab.TALK })
                     else -> SettingsScreen(onOpenAbout = { overlay = "about" })
                 }
             }

@@ -421,4 +421,7 @@
     <string name="notif_idle">جاهز</string>
     <string name="notif_calling">بانتظار الرد</string>
     <string name="notif_ringing">يريد التحدث</string>
+    <string name="request_tone">نغمة الطلب</string>
+    <string name="request_tone_default">الافتراضية للهاتف</string>
+    <string name="request_tone_silent">صامت</string>
 </resources>

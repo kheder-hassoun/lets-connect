@@ -421,4 +421,7 @@
     <string name="notif_idle">Ready</string>
     <string name="notif_calling">Waiting for an answer</string>
     <string name="notif_ringing">Wants to talk</string>
+    <string name="request_tone">Request tone</string>
+    <string name="request_tone_default">Phone default</string>
+    <string name="request_tone_silent">Silent</string>
 </resources>

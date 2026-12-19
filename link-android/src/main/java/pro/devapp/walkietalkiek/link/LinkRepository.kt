@@ -168,6 +168,10 @@ class LinkRepository(
     val recordAudio: StateFlow<Boolean> = prefs.recordAudio
     fun setRecordAudio(value: Boolean) = prefs.setRecordAudio(value)
 
+    /** Sound for an incoming session request: null = phone default, "" = silent, else a uri. */
+    val requestTone: StateFlow<String?> = prefs.requestTone
+    fun setRequestTone(value: String?) = prefs.setRequestTone(value)
+
     /** True while the built-in shared passphrase is in use (nobody set their own). */
     val usingDefaultAudioKey: StateFlow<Boolean> = audioSecrets.passphrase
         .map { it == DEFAULT_AUDIO_PASSPHRASE }
@@ -646,7 +650,12 @@ class LinkRepository(
                     current != null && current.keyHex == null ->
                         prefs.savePeer(current.copy(keyHex = event.peer.keyHex, name = event.peer.displayName))
                     // Someone we already know connected during pairing: just switch to them.
-                    known != null -> prefs.selectContact(known.id)
+                    known != null -> {
+                        prefs.selectContact(known.id)
+                        engine.setPeer(prefs.peer.value?.toConfig())
+                        setPairingMode(false)
+                        return
+                    }
                     // A new device admitted while the add-contact screen was open.
                     else -> prefs.addContact(
                         SavedPeer(event.peer.address, ProtocolInfo.DEFAULT_PORT, event.peer.keyHex, event.peer.displayName)

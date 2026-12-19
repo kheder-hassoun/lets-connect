@@ -142,6 +142,8 @@ class SettingsViewModel(
     fun setDiscoverable(value: Boolean) = repository.setDiscoverable(value)
     val recordAudio = repository.recordAudio
     fun setRecordAudio(value: Boolean) = repository.setRecordAudio(value)
+    val requestTone = repository.requestTone
+    fun setRequestTone(value: String?) = repository.setRequestTone(value)
     fun setEncryption(enabled: Boolean) = repository.setAudioEncryption(enabled)
     fun saveEncryptionPassphrase(passphrase: String) = repository.setAudioPassphrase(passphrase)
 
@@ -166,6 +168,7 @@ interface SettingsActions {
     fun setTalkSeconds(seconds: Int)
     fun setTones(enabled: Boolean)
     fun setVibration(enabled: Boolean) {}
+    fun pickRequestTone() {}
     fun setThemeMode(mode: ThemeMode)
     fun setThemeColor(color: ThemeColor)
     fun setLanguage(language: AppLanguage)
@@ -216,7 +219,29 @@ fun SettingsScreen(
     val encCode by viewModel.encryptionCheckCode.collectAsState()
     val discoverable by viewModel.discoverable.collectAsState()
     val recordAudio by viewModel.recordAudio.collectAsState()
+    val requestTone by viewModel.requestTone.collectAsState()
     val context = LocalContext.current
+    val toneLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val picked = result.data?.let {
+                if (android.os.Build.VERSION.SDK_INT >= 33) it.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, android.net.Uri::class.java)
+                else @Suppress("DEPRECATION") it.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            // No uri = "Silent"; the phone's default ringtone is stored as "no choice" so it keeps following the phone.
+            viewModel.setRequestTone(
+                when {
+                    picked == null -> ""
+                    picked == android.provider.Settings.System.DEFAULT_RINGTONE_URI -> null
+                    else -> picked.toString()
+                }
+            )
+        }
+    }
+    val toneName = pro.devapp.walkietalkiek.service.RequestTone.title(
+        context, requestTone, stringResource(R.string.request_tone_silent), stringResource(R.string.request_tone_default)
+    )
     val actions = object : SettingsActions {
         override fun setDeviceName(name: String) = viewModel.setDeviceName(name)
         override fun forgetPeer() = viewModel.forgetPeer()
@@ -226,6 +251,16 @@ fun SettingsScreen(
         override fun setEncryption(enabled: Boolean) = viewModel.setEncryption(enabled)
         override fun setDiscoverable(value: Boolean) = viewModel.setDiscoverable(value)
         override fun setRecordAudio(value: Boolean) = viewModel.setRecordAudio(value)
+        override fun pickRequestTone() {
+            val intent = Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_RINGTONE or android.media.RingtoneManager.TYPE_NOTIFICATION)
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, context.getString(R.string.request_tone))
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, android.provider.Settings.System.DEFAULT_RINGTONE_URI)
+                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, pro.devapp.walkietalkiek.service.RequestTone.uriOf(requestTone).takeIf { requestTone != "" })
+            runCatching { toneLauncher.launch(intent) }
+        }
         override fun saveEncryptionPassphrase(passphrase: String) = viewModel.saveEncryptionPassphrase(passphrase)
         override fun setThemeMode(mode: ThemeMode) = viewModel.setThemeMode(mode)
         override fun setThemeColor(color: ThemeColor) = viewModel.setThemeColor(color)
@@ -254,7 +289,7 @@ fun SettingsScreen(
             viewModel.netBird.forgetIdentity()
         }
     }
-    SettingsContent(settings, deviceName, peer, netBird, actions, EncryptionUi(encEnabled, encPassphrase, encCode), discoverable, recordAudio)
+    SettingsContent(settings, deviceName, peer, netBird, actions, EncryptionUi(encEnabled, encPassphrase, encCode), discoverable, recordAudio, toneName)
 }
 
 /** Stateless so it can be rendered in previews and screenshot tests. */
@@ -268,7 +303,8 @@ fun SettingsContent(
     actions: SettingsActions,
     encryption: EncryptionUi = EncryptionUi(),
     discoverable: Boolean = true,
-    recordAudio: Boolean = true
+    recordAudio: Boolean = true,
+    requestToneName: String = ""
 ) {
     var confirmForget by rememberSaveable { mutableStateOf(false) }
 
@@ -359,6 +395,13 @@ fun SettingsContent(
                 icon = Icons.Outlined.NotificationsActive,
                 onClick = { actions.setTones(!settings.toneEnabled) },
                 trailing = { Switch(checked = settings.toneEnabled, onCheckedChange = actions::setTones) }
+            )
+            RowDivider()
+            SettingsRow(
+                title = stringResource(R.string.request_tone),
+                subtitle = requestToneName.ifEmpty { stringResource(R.string.request_tone_default) },
+                icon = Icons.Outlined.NotificationsActive,
+                onClick = actions::pickRequestTone
             )
             RowDivider()
             SettingsRow(

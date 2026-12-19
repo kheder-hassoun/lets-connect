@@ -113,7 +113,8 @@ class LinkPreferences(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private val _contacts = MutableStateFlow(loadContacts())
-    private val _selectedId = MutableStateFlow(prefs.getString(KEY_SELECTED, null))
+    // Nobody is selected when the app starts: the user picks who to talk to each time.
+    private val _selectedId = MutableStateFlow<String?>(null)
 
     /** Everyone this phone can talk to. */
     val contacts: StateFlow<List<SavedPeer>> = _contacts.asStateFlow()
@@ -124,17 +125,16 @@ class LinkPreferences(context: Context) {
     val peer: StateFlow<SavedPeer?> = _peer.asStateFlow()
 
     private fun computeSelected(): SavedPeer? =
-        _contacts.value.firstOrNull { it.id == _selectedId.value } ?: _contacts.value.firstOrNull()
+        _contacts.value.firstOrNull { it.id == _selectedId.value }
 
     /** Writes the list and selection, and refreshes [contacts] and [peer]. */
     private fun commit(contacts: List<SavedPeer>, selectedId: String?) {
         val unique = contacts.distinctBy { it.id }
         _contacts.value = unique
-        _selectedId.value = selectedId?.takeIf { id -> unique.any { it.id == id } } ?: unique.firstOrNull()?.id
+        _selectedId.value = selectedId?.takeIf { id -> unique.any { it.id == id } }
         _peer.value = computeSelected()
         prefs.edit()
             .putString(KEY_CONTACTS, org.json.JSONArray(unique.map { it.toJson() }).toString())
-            .putString(KEY_SELECTED, _selectedId.value)
             .apply()
     }
 
@@ -210,6 +210,16 @@ class LinkPreferences(context: Context) {
     fun setRecordAudio(value: Boolean) {
         _recordAudio.value = value
         prefs.edit().putBoolean(KEY_RECORD_AUDIO, value).apply()
+    }
+
+    private val _requestTone = MutableStateFlow(prefs.getString(KEY_REQUEST_TONE, null))
+
+    /** The sound for an incoming session request: null = the phone's default ringtone, "" = silent, else a sound's uri. */
+    val requestTone: StateFlow<String?> = _requestTone.asStateFlow()
+
+    fun setRequestTone(value: String?) {
+        _requestTone.value = value
+        prefs.edit().apply { if (value == null) remove(KEY_REQUEST_TONE) else putString(KEY_REQUEST_TONE, value) }.apply()
     }
 
     private val _speakerEnabled = MutableStateFlow(prefs.getBoolean(KEY_SPEAKER, true))
@@ -294,6 +304,7 @@ class LinkPreferences(context: Context) {
         const val KEY_SPEAKER = "speaker"
         const val KEY_DISCOVERABLE = "discoverable"
         const val KEY_RECORD_AUDIO = "record_audio"
+        const val KEY_REQUEST_TONE = "request_tone"
         const val KEY_ENABLED = "enabled"
         const val MAX_NAME = 40
     }
