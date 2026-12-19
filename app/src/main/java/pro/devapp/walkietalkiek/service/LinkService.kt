@@ -70,6 +70,15 @@ class LinkService : Service() {
             shutdown()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_ACCEPT_CALL || intent?.action == ACTION_DECLINE_CALL) {
+            if (!repository.online.value) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            if (intent.action == ACTION_ACCEPT_CALL) repository.acceptCall() else repository.declineCall()
+            notifications.cancelIncomingCall()
+            return START_STICKY
+        }
         val requestKey = intent?.getStringExtra(EXTRA_KEY)
         if (requestKey != null &&
             (intent.action == ACTION_ACCEPT_REQUEST || intent.action == ACTION_DECLINE_REQUEST)
@@ -126,6 +135,12 @@ class LinkService : Service() {
                 }
                 launch { repository.chatVisible.collect { if (it) notifications.cancelMessage() } }
                 launch { repository.requestArrived.collect { notifications.notifyRequest(it) } }
+                launch {
+                    repository.ringing.collect { peer ->
+                        if (peer == null) notifications.cancelIncomingCall()
+                        else notifications.notifyIncomingCall(repository.contactName(peer))
+                    }
+                }
                 launch {
                     // Answered in the app: take the notification away too.
                     var shown = emptySet<String>()
@@ -267,6 +282,8 @@ class LinkService : Service() {
         private const val ACTION_START = "pro.devapp.walkietalkiek.action.START"
         const val ACTION_STOP = "pro.devapp.walkietalkiek.action.STOP"
         const val ACTION_ACCEPT_REQUEST = "pro.devapp.walkietalkiek.action.ACCEPT_REQUEST"
+        const val ACTION_ACCEPT_CALL = "pro.devapp.walkietalkiek.action.ACCEPT_CALL"
+        const val ACTION_DECLINE_CALL = "pro.devapp.walkietalkiek.action.DECLINE_CALL"
         const val ACTION_DECLINE_REQUEST = "pro.devapp.walkietalkiek.action.DECLINE_REQUEST"
         const val EXTRA_KEY = "key"
         private const val ACTION_RESTART = "pro.devapp.walkietalkiek.action.RESTART"

@@ -255,3 +255,23 @@ is ignored. A peer that does not send `KEY_EXCHANGE` (an older app) cannot chat.
 The server terminates the same control protocol (HELLO/AUTH with its own key), forwards
 TEXT and audio datagrams, and becomes the floor arbiter (it answers FLOOR_REQUEST itself).
 Clients need no protocol change beyond treating the server as their single peer.
+
+## Sessions on request
+
+Nothing connects by itself. The caller dials the contact once, the handshake runs as usual, and then the
+caller sends `SESSION_REQUEST (0x60)`. All five messages have an empty payload.
+
+| Type | Name | Sent by | Meaning |
+|---|---|---|---|
+| 0x60 | SESSION_REQUEST | caller | asks to open a session; the callee rings |
+| 0x61 | SESSION_ACCEPT | callee | the session is open |
+| 0x62 | SESSION_DECLINE | callee | refused; the connection closes |
+| 0x63 | SESSION_CANCEL | caller | withdraws an unanswered request; the callee stops ringing |
+| 0x64 | SESSION_END | either | closes an open session; the contact is kept |
+
+Until the session is open only Ping/Pong, the key exchange, Profile, Goodbye and these messages are handled;
+floor control, chat and the audio key are ignored. A request that is not answered within 45 s is withdrawn by
+the caller. A connection that sends no request within 5 s is closed. A phone that is in a session with another
+contact refuses a new connection with `DUPLICATE_CONNECTION` (shown as "busy"). If both phones call each other
+at once, the surviving connection is treated as accepted on both sides. Peers that do not know 0x60-0x64
+ignore them.

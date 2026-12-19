@@ -346,7 +346,8 @@ fun LinkTone.color(): Color = when (this) {
 
 fun LinkState.tone(): LinkTone = when (this) {
     is LinkState.Connected -> if (floor is FloorState.Idle) LinkTone.GOOD else LinkTone.BUSY
-    is LinkState.Connecting, is LinkState.Waiting -> LinkTone.WAITING
+    is LinkState.Connecting, is LinkState.Calling, is LinkState.Ringing -> LinkTone.WAITING
+    is LinkState.Waiting -> LinkTone.OFF
     is LinkState.Reconnecting -> LinkTone.BAD
     LinkState.Stopped -> LinkTone.OFF
 }
@@ -355,6 +356,8 @@ fun LinkState.tone(): LinkTone = when (this) {
 fun linkStatusText(state: LinkState): String = when (state) {
     is LinkState.Connected -> stringResource(R.string.status_connected)
     is LinkState.Connecting -> stringResource(R.string.status_connecting)
+    is LinkState.Calling -> stringResource(R.string.status_calling)
+    is LinkState.Ringing -> stringResource(R.string.status_ringing)
     is LinkState.Reconnecting -> stringResource(R.string.status_reconnecting, ((state.retryInMs + 999) / 1000).toInt())
     is LinkState.Waiting -> stringResource(R.string.status_waiting_for_device)
     LinkState.Stopped -> stringResource(R.string.status_offline)

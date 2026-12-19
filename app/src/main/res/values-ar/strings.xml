@@ -18,7 +18,7 @@
 
     <!-- Link status -->
     <string name="status_offline">غير متصل</string>
-    <string name="status_waiting_for_device">بانتظار جهاز</string>
+    <string name="status_waiting_for_device">جاهز للاتصال</string>
     <string name="status_connecting">جارٍ الاتصال…</string>
     <string name="status_reconnecting">إعادة المحاولة خلال %1$d ث</string>
     <string name="status_connected">متصل</string>
@@ -397,4 +397,28 @@
     <string name="key_use_body">سيستبدل هذا عبارة مرور الصوت الحالية ويفعّل تشفير الصوت. اقبله من شخص تثق به فقط.</string>
     <string name="enc_default_note">تستخدم المفتاح المشترك المدمج. يمنع المستمعين العاديين، لكن كل من لديه هذا التطبيق يعرفه. احفظ عبارة مرور خاصة بك وأرسلها لأصدقائك من المحادثة.</string>
     <string name="lock_default_warning">تستخدم المفتاح المشترك المدمج، لذا يستطيع أي شخص لديه هذا التطبيق فك تشفير صوتك. اضبط مفتاحك الخاص من الإعدادات.</string>
+
+    <!-- Sessions on request -->
+    <string name="status_calling">بانتظار الرد</string>
+    <string name="status_ringing">يريد التحدث</string>
+    <string name="session_request">طلب جلسة</string>
+    <string name="session_waiting">بانتظار موافقة %1$s…</string>
+    <string name="session_cancel">إلغاء</string>
+    <string name="session_end">إنهاء الجلسة</string>
+    <string name="ring_accept">قبول</string>
+    <string name="ring_decline">رفض</string>
+    <string name="ring_title">%1$s يريد التحدث</string>
+    <string name="ring_body">اقبل لفتح جلسة.</string>
+    <string name="notice_call_declined">%1$s رفض الطلب</string>
+    <string name="notice_call_missed">%1$s ألغى الطلب</string>
+    <string name="notice_call_no_answer">%1$s لم يرد</string>
+    <string name="notice_call_unreachable">تعذر الوصول إلى %1$s. تأكد أن هاتفه متصل.</string>
+    <string name="notice_call_busy">%1$s في جلسة أخرى</string>
+    <string name="notice_call_unknown">%1$s لا يملكك في جهات اتصاله</string>
+    <string name="notice_call_ended">%1$s أنهى الجلسة</string>
+    <string name="notice_call_lost">انقطعت الجلسة مع %1$s</string>
+    <string name="notice_end_session_first">أنهِ الجلسة أولاً</string>
+    <string name="notif_idle">جاهز</string>
+    <string name="notif_calling">بانتظار الرد</string>
+    <string name="notif_ringing">يريد التحدث</string>
 </resources>

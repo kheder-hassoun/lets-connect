@@ -119,3 +119,16 @@ class ChatCipherTest {
         assertTrue(s2.sealed.contentEquals(byteArrayOf(1, 2, 3)))
     }
 }
+
+class SessionMessagesTest {
+    @Test
+    fun `session messages round trip`() {
+        listOf(
+            ControlMessage.SessionRequest, ControlMessage.SessionAccept, ControlMessage.SessionDecline,
+            ControlMessage.SessionCancel, ControlMessage.SessionEnd
+        ).forEach { m ->
+            val back = FrameCodec.read(FrameCodec.encode(m).inputStream())
+            assertEquals(m, back)
+        }
+    }
+}

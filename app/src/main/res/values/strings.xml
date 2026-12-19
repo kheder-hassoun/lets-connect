@@ -18,7 +18,7 @@
 
     <!-- Link status -->
     <string name="status_offline">Offline</string>
-    <string name="status_waiting_for_device">Waiting for a device</string>
+    <string name="status_waiting_for_device">Ready to call</string>
     <string name="status_connecting">Connecting…</string>
     <string name="status_reconnecting">Reconnecting in %1$d s</string>
     <string name="status_connected">Connected</string>
@@ -397,4 +397,28 @@
     <string name="key_use_body">This replaces your current audio passphrase and turns audio encryption on. Only accept it from someone you trust.</string>
     <string name="enc_default_note">Using the built-in shared key. It keeps casual listeners out, but everyone who has this app knows it. Save your own passphrase and send it to your friends from the chat.</string>
     <string name="lock_default_warning">You are using the built-in shared key, so anyone with this app could decode your audio. Set your own in Settings.</string>
+
+    <!-- Sessions on request -->
+    <string name="status_calling">Waiting for an answer</string>
+    <string name="status_ringing">Wants to talk</string>
+    <string name="session_request">Request a session</string>
+    <string name="session_waiting">Waiting for %1$s to accept…</string>
+    <string name="session_cancel">Cancel</string>
+    <string name="session_end">End session</string>
+    <string name="ring_accept">Accept</string>
+    <string name="ring_decline">Decline</string>
+    <string name="ring_title">%1$s wants to talk</string>
+    <string name="ring_body">Accept to open a session.</string>
+    <string name="notice_call_declined">%1$s declined the request</string>
+    <string name="notice_call_missed">%1$s cancelled the request</string>
+    <string name="notice_call_no_answer">%1$s did not answer</string>
+    <string name="notice_call_unreachable">Could not reach %1$s. Check that their phone is online.</string>
+    <string name="notice_call_busy">%1$s is in another session</string>
+    <string name="notice_call_unknown">%1$s does not have you as a contact</string>
+    <string name="notice_call_ended">%1$s ended the session</string>
+    <string name="notice_call_lost">The session with %1$s was lost</string>
+    <string name="notice_end_session_first">End the session first</string>
+    <string name="notif_idle">Ready</string>
+    <string name="notif_calling">Waiting for an answer</string>
+    <string name="notif_ringing">Wants to talk</string>
 </resources>

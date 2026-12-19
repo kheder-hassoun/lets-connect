@@ -83,6 +83,13 @@ sealed interface LinkState {
         val lastError: String?
     ) : LinkState
 
+    /** We asked [peer] to open a session and are waiting for the answer. */
+    data class Calling(val peer: PeerInfo) : LinkState
+
+    /** [peer] asks to open a session; waiting for our answer. */
+    data class Ringing(val peer: PeerInfo) : LinkState
+
+    /** An open session: push-to-talk and chat work. */
     data class Connected(
         val peer: PeerInfo,
         val rttMs: Long?,
@@ -99,6 +106,12 @@ sealed interface LinkState {
 sealed interface LinkEvent {
     data class TextReceived(val messageId: Long, val sentAtEpochMs: Long, val text: String, val from: PeerInfo) : LinkEvent
     /** The connected contact offered its audio passphrase (received end-to-end encrypted). */
+    /** [peer] is asking for a session. Answer with `acceptCall` or `declineCall`. */
+    data class IncomingCall(val peer: PeerInfo) : LinkEvent
+
+    /** A call or session ended or never started. [peer] is null when nobody could be reached. */
+    data class CallEnded(val peer: PeerInfo?, val outcome: CallOutcome, val detail: String = "") : LinkEvent
+
     data class AudioKeyReceived(val peer: PeerInfo, val passphrase: String) : LinkEvent
     data class TextDelivered(val messageId: Long) : LinkEvent
     data class TextRead(val messageId: Long) : LinkEvent
@@ -119,6 +132,33 @@ sealed interface LinkEvent {
     /** The other device refused us, e.g. it is not in pairing mode. */
     data class RejectedByPeer(val address: String, val reason: String) : LinkEvent
     data class Disconnected(val reason: String) : LinkEvent
+}
+
+/** Why a call or session ended without the user asking for it. */
+enum class CallOutcome {
+    /** The other phone refused. */
+    DECLINED,
+
+    /** The caller gave up before we answered. */
+    MISSED,
+
+    /** Nobody answered in time. */
+    NO_ANSWER,
+
+    /** The other phone could not be reached. */
+    UNREACHABLE,
+
+    /** The other phone is in a session with someone else. */
+    BUSY,
+
+    /** The other phone does not have us as a contact. */
+    UNKNOWN_TO_PEER,
+
+    /** The other side ended the session. */
+    ENDED_BY_PEER,
+
+    /** The connection dropped during a session. */
+    LOST
 }
 
 /** State of the optional audio encryption, for the indicator in the app. */

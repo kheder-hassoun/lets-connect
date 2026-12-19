@@ -192,6 +192,15 @@ internal class Connection(
         return result.isSuccess
     }
 
+    /** For a connection that was never started: says GOODBYE straight away (best effort) and closes the socket. */
+    fun refuse(reason: GoodbyeReason, detail: String = "") {
+        runCatching {
+            handshake.output.write(FrameCodec.encode(ControlMessage.Goodbye(reason, detail)))
+            handshake.output.flush()
+        }
+        finish(null)
+    }
+
     /** Sends GOODBYE (best effort) and closes. */
     fun close(reason: GoodbyeReason, detail: String = "") {
         outbox.trySend(ControlMessage.Goodbye(reason, detail))

@@ -1,5 +1,6 @@
 package pro.devapp.walkietalkiek.ui
 
+import pro.devapp.walkietalkiek.engine.CallOutcome
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -407,6 +408,20 @@ private fun noticeText(context: Context, notice: LinkNotice, port: Int): String 
     is LinkNotice.Paired -> context.getString(R.string.notice_paired, notice.name)
     is LinkNotice.RejectedPeer -> context.getString(R.string.notice_rejected_peer, notice.address)
     LinkNotice.RejectedByPeer -> context.getString(R.string.notice_rejected_by_peer)
+    LinkNotice.EndSessionFirst -> context.getString(R.string.notice_end_session_first)
+    is LinkNotice.CallEnded -> {
+        val res = when (notice.outcome) {
+            CallOutcome.DECLINED -> R.string.notice_call_declined
+            CallOutcome.MISSED -> R.string.notice_call_missed
+            CallOutcome.NO_ANSWER -> R.string.notice_call_no_answer
+            CallOutcome.UNREACHABLE -> R.string.notice_call_unreachable
+            CallOutcome.BUSY -> R.string.notice_call_busy
+            CallOutcome.UNKNOWN_TO_PEER -> R.string.notice_call_unknown
+            CallOutcome.ENDED_BY_PEER -> R.string.notice_call_ended
+            CallOutcome.LOST -> R.string.notice_call_lost
+        }
+        context.getString(res, notice.name)
+    }
     is LinkNotice.RemovedByPeer -> context.getString(R.string.notice_removed_by_peer, notice.name)
     LinkNotice.PortInUse -> context.getString(R.string.notice_port_in_use, port)
     LinkNotice.NotConnected -> context.getString(R.string.notice_not_connected)

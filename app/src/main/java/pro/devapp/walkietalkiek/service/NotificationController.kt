@@ -156,6 +156,40 @@ class NotificationController(private val context: Context) {
             .onFailure { Timber.w(it, "request notification failed") }
     }
 
+    /** Someone asks for a session: accept or decline right from the notification. */
+    fun notifyIncomingCall(name: String) {
+        ensureMessageChannel()
+        fun action(action: String, code: Int) = PendingIntent.getService(
+            context, code,
+            Intent(context, LinkService::class.java).setAction(action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val open = PendingIntent.getActivity(
+            context, CALL_NOTIFICATION_ID,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(context, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notif_mic)
+            .setColor(BRAND)
+            .setLargeIcon(avatar(name))
+            .setContentTitle(context.getString(R.string.ring_title, name))
+            .setContentText(context.getString(R.string.ring_body))
+            .setContentIntent(open)
+            .addAction(R.drawable.ic_notif_mic, context.getString(R.string.ring_accept), action(LinkService.ACTION_ACCEPT_CALL, 9001))
+            .addAction(R.drawable.ic_notif_off, context.getString(R.string.ring_decline), action(LinkService.ACTION_DECLINE_CALL, 9002))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(CALL_NOTIFICATION_ID, notification) }
+            .onFailure { Timber.w(it, "call notification failed") }
+    }
+
+    fun cancelIncomingCall() = NotificationManagerCompat.from(context).cancel(CALL_NOTIFICATION_ID)
+
     fun cancelRequest(keyHex: String) = NotificationManagerCompat.from(context).cancel(requestNotificationId(keyHex))
 
     private fun requestNotificationId(keyHex: String) = REQUEST_ID_BASE + (keyHex.hashCode() and 0x3FF)
@@ -238,10 +272,14 @@ class NotificationController(private val context: Context) {
             }
             is LinkState.Connecting ->
                 Look(R.drawable.ic_notif_sync, contact, context.getString(R.string.notif_connecting), BRAND, false)
+            is LinkState.Calling ->
+                Look(R.drawable.ic_notif_sync, contact, context.getString(R.string.notif_calling), BRAND, false)
+            is LinkState.Ringing ->
+                Look(R.drawable.ic_notif_sync, contact, context.getString(R.string.notif_ringing), BRAND, false)
             is LinkState.Reconnecting ->
                 Look(R.drawable.ic_notif_sync, contact, context.getString(R.string.notif_reconnecting), WARNING, false)
             is LinkState.Waiting ->
-                Look(R.drawable.ic_notif_sync, contact, context.getString(R.string.notif_waiting), BRAND, false)
+                Look(R.drawable.ic_notif_sync, contact, context.getString(R.string.notif_idle), BRAND, false)
             LinkState.Stopped ->
                 Look(R.drawable.ic_notif_off, context.getString(R.string.app_name), context.getString(R.string.notif_offline), BRAND, false)
         }
@@ -276,6 +314,7 @@ class NotificationController(private val context: Context) {
         const val NOTIFICATION_ID = 233
         const val MESSAGE_NOTIFICATION_ID = 234
         private const val REQUEST_ID_BASE = 1000
+        private const val CALL_NOTIFICATION_ID = 4711
         private const val MESSAGE_CHANNEL_ID = "messages"
         private const val CHANNEL_ID = "link"
         private const val MAX_STACKED = 6

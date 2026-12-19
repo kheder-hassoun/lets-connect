@@ -49,7 +49,11 @@ data class EngineTiming(
     val backoffMs: List<Long> = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L),
     val stableSessionMs: Long = 10_000L,
     /** An existing connection silent for this long loses to a new duplicate. */
-    val staleConnectionMs: Long = 3_000L
+    val staleConnectionMs: Long = 3_000L,
+    /** An outgoing session request nobody answered is withdrawn after this long. */
+    val callTimeoutMs: Long = 45_000L,
+    /** A connection that opened but never asked for a session is dropped after this long. */
+    val requestWaitMs: Long = 5_000L
 )
 
 /**
@@ -65,7 +69,12 @@ class LinkEngine(
     private val listenPort: Int = ProtocolInfo.DEFAULT_PORT,
     private val timing: EngineTiming = EngineTiming(),
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    /**
+     * true (the app): nothing connects by itself. The user calls a contact, the contact accepts, and only
+     * then do push-to-talk and chat work. false: the older behaviour, a link that dials and reconnects on its own.
+     */
+    private val manualSessions: Boolean = false
 ) {
     private val _state = MutableStateFlow<LinkState>(LinkState.Stopped)
     val state: StateFlow<LinkState> = _state.asStateFlow()
@@ -89,6 +98,7 @@ class LinkEngine(
     @Volatile private var displayName: String = displayName
     @Volatile private var peerConfig: PeerConfig? = null
     @Volatile private var acceptNewPeers: Boolean = false
+    @Volatile private var trustedKeys: Set<String> = emptySet()
     @Volatile private var maxTalkMs: Long = 60_000L
 
     private val random = SecureRandom()
@@ -184,6 +194,28 @@ class LinkEngine(
         peerConfig = config
         run?.post(Cmd.ConfigChanged)
     }
+
+    /** Every contact's key: these may open a session with us, not only the selected one. */
+    fun setTrustedKeys(keys: Collection<ByteArray>) {
+        trustedKeys = keys.map(Identity::toHex).toSet()
+        run?.post(Cmd.ConfigChanged)
+    }
+
+    /** Asks the selected contact for a session. They answer with accept or decline; see [LinkState.Calling]. */
+    fun call() {
+        val r = run
+        if (r == null) _events.tryEmit(LinkEvent.CallEnded(null, CallOutcome.UNREACHABLE, "offline")) else r.post(Cmd.Call)
+    }
+
+    /** Withdraws a request that was not answered yet; the other phone is told. */
+    fun cancelCall() { run?.post(Cmd.CancelCall) }
+
+    fun acceptCall() { run?.post(Cmd.AcceptCall) }
+
+    fun declineCall() { run?.post(Cmd.DeclineCall) }
+
+    /** Ends the open session (or withdraws or declines a pending one). The contact stays. */
+    fun endSession() { run?.post(Cmd.EndSession) }
 
     /** Pairing mode: accept and pin an unknown device that connects to us. */
     fun setAcceptNewPeers(accept: Boolean) {
@@ -294,14 +326,29 @@ class LinkEngine(
         data object Tick : Cmd
         data object ConfigChanged : Cmd
         data object NetworkChanged : Cmd
+        data object Call : Cmd
+        data object CancelCall : Cmd
+        data object AcceptCall : Cmd
+        data object DeclineCall : Cmd
+        data object EndSession : Cmd
+        class DialDone(val error: Throwable?, val accepted: Boolean) : Cmd
     }
 
     private class Session(
         val conn: Connection,
         val peer: PeerInfo,
         val floor: FloorController,
-        val localAudioToken: Int
+        val localAudioToken: Int,
+        var phase: Phase,
+        /** We were calling this peer when its own call arrived: both want it, so accept without asking. */
+        val mutualCall: Boolean = false,
+        var phaseSinceMs: Long = 0L
     ) {
+        /** Where a session stands. Without [manualSessions] it is ACTIVE from the start. */
+        enum class Phase { AWAITING_REQUEST, OUTGOING, INCOMING, ACTIVE }
+
+        /** The reason in the peer's GOODBYE, if it sent one. */
+        @Volatile var lastGoodbye: GoodbyeReason? = null
         var rttMs: Long? = null
         var lastPingSentMs: Long = 0L
         var pingId: Int = 0
@@ -325,6 +372,10 @@ class LinkEngine(
         private val commands = Channel<Cmd>(Channel.UNLIMITED)
         private val kick = Channel<Unit>(Channel.CONFLATED)
         private val dialerInput = MutableStateFlow(DialerInput(peerConfig, false, 0))
+
+        /** A call is being dialled (TCP and handshake in progress). Actor-confined. */
+        private var dialing = false
+        @Volatile private var dialCancelled = false
 
         val transmitter = AudioTransmitter(
             cipher = { audioCipher },
@@ -366,7 +417,7 @@ class LinkEngine(
             scope.launch { actorLoop() }
             scope.launch { acceptLoop() }
             scope.launch { udpLoop() }
-            scope.launch { dialLoop() }
+            if (!manualSessions) scope.launch { dialLoop() }
             scope.launch {
                 while (isActive) {
                     delay(timing.tickMs)
@@ -414,10 +465,10 @@ class LinkEngine(
                 is Cmd.Frame -> onFrame(cmd.conn, cmd.message)
                 is Cmd.Closed -> onClosed(cmd.conn, cmd.cause)
                 is Cmd.DialStatus -> dialStatus = cmd.state
-                is Cmd.SendText -> session?.let { s ->
+                is Cmd.SendText -> session?.takeIf { it.phase == Session.Phase.ACTIVE }?.let { s ->
                     s.chat?.let { s.conn.send(it.seal(ControlMessage.Text(cmd.id, System.currentTimeMillis(), cmd.text))) }
                 }
-                is Cmd.SendAudioKey -> session?.let { s ->
+                is Cmd.SendAudioKey -> session?.takeIf { it.phase == Session.Phase.ACTIVE }?.let { s ->
                     s.chat?.let { s.conn.send(it.seal(ControlMessage.AudioKeyShare(cmd.passphrase))) }
                 }
                 is Cmd.SendRead -> session?.conn?.send(ControlMessage.TextRead(cmd.id))
@@ -428,14 +479,27 @@ class LinkEngine(
                     }
                 }
                 Cmd.Press -> {
-                    val s = session
+                    val s = session?.takeIf { it.phase == Session.Phase.ACTIVE }
                     if (s == null) {
                         _events.tryEmit(LinkEvent.FloorFailed(FloorFailure.NOT_CONNECTED))
                     } else {
                         apply(s, s.floor.onPress(clock()))
                     }
                 }
-                Cmd.Release -> session?.let { apply(it, it.floor.onRelease()) }
+                Cmd.Release -> session?.takeIf { it.phase == Session.Phase.ACTIVE }?.let { apply(it, it.floor.onRelease()) }
+                Cmd.Call -> onCall()
+                Cmd.CancelCall, Cmd.DeclineCall, Cmd.EndSession -> session?.let { endLocal(it) } ?: run { dialCancelled = dialing }
+                Cmd.AcceptCall -> session?.let { s ->
+                    if (s.phase == Session.Phase.INCOMING) {
+                        s.conn.send(ControlMessage.SessionAccept)
+                        becomeActive(s)
+                    }
+                }
+                is Cmd.DialDone -> {
+                    dialing = false
+                    val e = cmd.error
+                    if (e != null || !cmd.accepted) onDialFailed(e)
+                }
                 Cmd.Tick -> onTick()
                 Cmd.ConfigChanged -> onConfigChanged()
                 Cmd.NetworkChanged -> {
@@ -450,10 +514,11 @@ class LinkEngine(
             val s = session
             if (s != null) {
                 val pinned = config?.pinnedKey
-                val mismatch = config == null || (pinned != null && !pinned.contentEquals(s.peer.identityKey))
+                val known = Identity.toHex(s.peer.identityKey) in trustedKeys
+                val mismatch = !known && (config == null || (pinned != null && !pinned.contentEquals(s.peer.identityKey)))
                 if (mismatch) {
                     log("peer config changed; closing session with ${s.peer}")
-                    s.conn.close(GoodbyeReason.NORMAL, "peer removed")
+                    if (manualSessions) endLocal(s) else s.conn.close(GoodbyeReason.NORMAL, "peer removed")
                 }
                 s.floor.maxTalkMs = maxTalkMs
             }
@@ -479,6 +544,7 @@ class LinkEngine(
             }
 
             val existing = session
+            var mutual = false
             if (existing != null) {
                 if (!existing.peer.identityKey.contentEquals(key)) {
                     if (acceptNewPeers && !conn.dialedByLocal) {
@@ -486,7 +552,7 @@ class LinkEngine(
                         closeSession(existing, "pairing a new device")
                         existing.conn.close(GoodbyeReason.NORMAL, "pairing another device")
                     } else {
-                        conn.close(GoodbyeReason.DUPLICATE_CONNECTION, "busy with another peer")
+                        conn.refuse(GoodbyeReason.DUPLICATE_CONNECTION, "busy with another peer")
                         accepted.complete(false)
                         return
                     }
@@ -496,17 +562,19 @@ class LinkEngine(
                     val keepNew = existingStale || conn.dialedByLocal == localIsLower
                     log("duplicate connection with $peer: keepNew=$keepNew stale=$existingStale")
                     if (!keepNew) {
-                        conn.close(GoodbyeReason.DUPLICATE_CONNECTION)
+                        conn.refuse(GoodbyeReason.DUPLICATE_CONNECTION)
                         accepted.complete(false)
                         return
                     }
+                    // Both phones called each other: the surviving connection counts as accepted on both sides.
+                    mutual = manualSessions && existing.phase == Session.Phase.OUTGOING
                     // Tear the old one down synchronously so its Closed event is ignored.
-                    closeSession(existing, "replaced by a newer connection")
+                    closeSession(existing, "replaced by a newer connection", emit = false)
                     existing.conn.close(GoodbyeReason.DUPLICATE_CONNECTION)
                 }
             }
 
-            if (pinned == null || !pinned.contentEquals(key)) {
+            if (!manualSessions && (pinned == null || !pinned.contentEquals(key))) {
                 // Not the pinned device: either first contact (TOFU) or a new one admitted by pairing mode.
                 val newDevice = pinned != null
                 val host = if (newDevice) conn.remoteHost else config?.host ?: conn.remoteHost
@@ -520,9 +588,14 @@ class LinkEngine(
                 maxTalkMs = maxTalkMs,
                 nextBurstId = { random.nextInt().let { if (it == 0) 1 else it } }
             )
-            val s = Session(conn, peer, floor, conn.localAudioToken)
+            val phase = when {
+                !manualSessions -> Session.Phase.ACTIVE
+                conn.dialedByLocal -> Session.Phase.OUTGOING
+                else -> Session.Phase.AWAITING_REQUEST
+            }
+            val s = Session(conn, peer, floor, conn.localAudioToken, phase, mutual, clock())
             session = s
-            activeAudioToken = s.localAudioToken
+            activeAudioToken = if (phase == Session.Phase.ACTIVE) s.localAudioToken else null
             dialStatus = null
             accepted.complete(true)
             conn.start(clock) { c, message -> post(Cmd.Frame(c, message)) }
@@ -531,8 +604,90 @@ class LinkEngine(
             sendProfile(s)
             runCatching { s.conn.send(s.ephemeral.offer(identity, s.peer.identityKey)) }
                 .onFailure { log("key exchange offer failed: $it") }
+            if (phase == Session.Phase.OUTGOING) {
+                s.conn.send(ControlMessage.SessionRequest)
+                if (dialCancelled) post(Cmd.CancelCall)
+            }
             updateDialer()
-            log("connected to $peer (dialed=${conn.dialedByLocal}, v${conn.handshake.version})")
+            log("connected to $peer (dialed=${conn.dialedByLocal}, v${conn.handshake.version}, $phase)")
+        }
+
+        /** The user pressed call: dial the selected contact once. */
+        private fun onCall() {
+            val s = session
+            if (s != null) {
+                // They are already calling us: answering their call is what the user means.
+                if (s.phase == Session.Phase.INCOMING) {
+                    s.conn.send(ControlMessage.SessionAccept)
+                    becomeActive(s)
+                }
+                return
+            }
+            val config = peerConfig
+            val host = config?.host
+            if (host == null) {
+                _events.tryEmit(LinkEvent.CallEnded(null, CallOutcome.UNREACHABLE, "no contact selected"))
+                return
+            }
+            if (dialing) return
+            dialing = true
+            dialCancelled = false
+            scope.launch { dialOnce(host, config.port) }
+        }
+
+        private suspend fun dialOnce(host: String, port: Int) {
+            var socket: TcpStream? = null
+            var error: Throwable? = null
+            var accepted = false
+            try {
+                socket = transport.connectTcp(host, port, timing.connectTimeoutMs)
+                resolvedHosts += socket.remoteHost
+                accepted = authenticate(socket, dialedByLocal = true) != null
+            } catch (e: Exception) {
+                runCatching { socket?.close() }
+                error = e
+                log("call to $host:$port failed: ${e.message}")
+            }
+            post(Cmd.DialDone(error, accepted))
+        }
+
+        private fun onDialFailed(error: Throwable?) {
+            val outcome = when {
+                error is HandshakeException && error.remote && error.reason == GoodbyeReason.UNTRUSTED_PEER -> CallOutcome.UNKNOWN_TO_PEER
+                error is HandshakeException && error.remote && error.reason == GoodbyeReason.DUPLICATE_CONNECTION -> CallOutcome.BUSY
+                else -> CallOutcome.UNREACHABLE
+            }
+            if (!dialCancelled) _events.tryEmit(LinkEvent.CallEnded(null, outcome, error?.message.orEmpty()))
+        }
+
+        /** The session is open: audio and chat may flow, and a new or unpinned peer is pinned. */
+        private fun becomeActive(s: Session) {
+            s.phase = Session.Phase.ACTIVE
+            s.phaseSinceMs = clock()
+            activeAudioToken = s.localAudioToken
+            val config = peerConfig
+            val pinned = config?.pinnedKey
+            if (pinned == null || !pinned.contentEquals(s.peer.identityKey)) {
+                // First contact by address (TOFU), or a contact that is not the selected one calling us.
+                val newDevice = pinned != null
+                val host = if (newDevice) s.conn.remoteHost else config?.host ?: s.conn.remoteHost
+                val port = if (newDevice) ProtocolInfo.DEFAULT_PORT else config?.port ?: ProtocolInfo.DEFAULT_PORT
+                peerConfig = PeerConfig(host = host, port = port, pinnedKey = s.peer.identityKey)
+                _events.tryEmit(LinkEvent.PeerTrusted(s.peer))
+            }
+            log("session with ${s.peer} is open")
+        }
+
+        /** The user ends, withdraws or declines. The other phone is told first, then the connection closes. */
+        private fun endLocal(s: Session) {
+            when (s.phase) {
+                Session.Phase.ACTIVE -> s.conn.send(ControlMessage.SessionEnd)
+                Session.Phase.OUTGOING -> s.conn.send(ControlMessage.SessionCancel)
+                Session.Phase.INCOMING -> s.conn.send(ControlMessage.SessionDecline)
+                Session.Phase.AWAITING_REQUEST -> Unit
+            }
+            closeSession(s, "ended here", emit = false)
+            s.conn.close(GoodbyeReason.NORMAL, "session ended")
         }
 
         /** Trust policy (docs/protocol-v1.md §3). Reads only thread-safe state. */
@@ -540,6 +695,7 @@ class LinkEngine(
             val config = peerConfig
             val pinned = config?.pinnedKey
             return when {
+                Identity.toHex(key) in trustedKeys -> true
                 pinned != null && pinned.contentEquals(key) -> true
                 // Pairing mode (the "add contact" screen is open): let a new device in even though
                 // another contact is selected. Only for connections it opens itself.
@@ -553,7 +709,26 @@ class LinkEngine(
         private fun onFrame(conn: Connection, message: ControlMessage) {
             val s = session ?: return
             if (s.conn !== conn) return
+            // Before the session is open only housekeeping and the session messages themselves are handled.
+            if (s.phase != Session.Phase.ACTIVE) {
+                when (message) {
+                    ControlMessage.SessionRequest -> onSessionRequest(s)
+                    ControlMessage.SessionAccept -> if (s.phase == Session.Phase.OUTGOING) becomeActive(s)
+                    ControlMessage.SessionDecline -> if (s.phase == Session.Phase.OUTGOING) endRemote(s, CallOutcome.DECLINED, "declined")
+                    ControlMessage.SessionCancel -> if (s.phase == Session.Phase.INCOMING) endRemote(s, CallOutcome.MISSED, "cancelled")
+                    is ControlMessage.Ping -> conn.send(ControlMessage.Pong(message.id, message.sentAtNanos))
+                    is ControlMessage.Pong -> s.rttMs = (clock() - message.echoedNanos / 1_000_000L).coerceAtLeast(0)
+                    is ControlMessage.KeyExchange -> onKeyExchange(s, message)
+                    is ControlMessage.Profile -> _events.tryEmit(LinkEvent.PeerAvatar(s.peer, message.avatarId))
+                    is ControlMessage.Goodbye -> s.lastGoodbye = message.reason
+                    else -> Unit
+                }
+                return
+            }
             when (message) {
+                ControlMessage.SessionEnd -> endRemote(s, CallOutcome.ENDED_BY_PEER, "ended by the other phone")
+                ControlMessage.SessionRequest, ControlMessage.SessionAccept,
+                ControlMessage.SessionDecline, ControlMessage.SessionCancel -> Unit
                 is ControlMessage.Ping -> conn.send(ControlMessage.Pong(message.id, message.sentAtNanos))
                 is ControlMessage.Pong -> s.rttMs = (clock() - message.echoedNanos / 1_000_000L).coerceAtLeast(0)
                 // Plain text is never accepted: chat only travels inside the end-to-end envelope.
@@ -565,13 +740,32 @@ class LinkEngine(
                 is ControlMessage.TextRead -> _events.tryEmit(LinkEvent.TextRead(message.messageId))
                 ControlMessage.ContactRemoved -> _events.tryEmit(LinkEvent.RemovedByPeer(s.peer))
                 is ControlMessage.Profile -> _events.tryEmit(LinkEvent.PeerAvatar(s.peer, message.avatarId))
-                is ControlMessage.Goodbye -> log("peer goodbye: ${message.reason} ${message.detail}")
+                is ControlMessage.Goodbye -> { s.lastGoodbye = message.reason; log("peer goodbye: ${message.reason} ${message.detail}") }
                 is ControlMessage.FloorRequest,
                 is ControlMessage.FloorGrant,
                 is ControlMessage.FloorDeny,
                 is ControlMessage.FloorRelease -> apply(s, s.floor.onMessage(message, clock()))
                 else -> Unit // HELLO/AUTH after handshake, or unknown types: ignore
             }
+        }
+
+        private fun onSessionRequest(s: Session) {
+            if (s.phase != Session.Phase.AWAITING_REQUEST) return
+            if (s.mutualCall) {
+                s.conn.send(ControlMessage.SessionAccept)
+                becomeActive(s)
+            } else {
+                s.phase = Session.Phase.INCOMING
+                s.phaseSinceMs = clock()
+                _events.tryEmit(LinkEvent.IncomingCall(s.peer))
+            }
+        }
+
+        /** The other phone ended, declined or withdrew: report it and close. */
+        private fun endRemote(s: Session, outcome: CallOutcome, reason: String) {
+            closeSession(s, reason, emit = false)
+            _events.tryEmit(LinkEvent.CallEnded(s.peer, outcome, reason))
+            s.conn.close(GoodbyeReason.NORMAL, reason)
         }
 
         private fun onKeyExchange(s: Session, message: ControlMessage.KeyExchange) {
@@ -616,7 +810,7 @@ class LinkEngine(
             closeSession(s, cause?.message ?: "connection closed")
         }
 
-        private fun closeSession(s: Session, reason: String) {
+        private fun closeSession(s: Session, reason: String, emit: Boolean = true) {
             if (session !== s) return
             apply(s, s.floor.onDisconnected())
             runCatching { audioIo.stopCapture() }
@@ -625,6 +819,18 @@ class LinkEngine(
             session = null
             activeAudioToken = null
             _events.tryEmit(LinkEvent.Disconnected(reason))
+            if (manualSessions && emit) {
+                val outcome = when (s.phase) {
+                    Session.Phase.OUTGOING -> when (s.lastGoodbye) {
+                        GoodbyeReason.DUPLICATE_CONNECTION -> CallOutcome.BUSY
+                        else -> CallOutcome.UNREACHABLE
+                    }
+                    Session.Phase.INCOMING -> CallOutcome.MISSED
+                    Session.Phase.ACTIVE -> CallOutcome.LOST
+                    Session.Phase.AWAITING_REQUEST -> null
+                }
+                if (outcome != null) _events.tryEmit(LinkEvent.CallEnded(s.peer, outcome, reason))
+            }
             log("disconnected from ${s.peer}: $reason")
             updateDialer()
         }
@@ -633,6 +839,24 @@ class LinkEngine(
             refreshAudioSecurity()
             val s = session ?: return
             val now = clock()
+            if (manualSessions) {
+                when (s.phase) {
+                    Session.Phase.AWAITING_REQUEST ->
+                        if (now - s.phaseSinceMs > timing.requestWaitMs) {
+                            closeSession(s, "no session request", emit = false)
+                            s.conn.close(GoodbyeReason.NORMAL, "no request")
+                        }
+                    Session.Phase.OUTGOING ->
+                        if (now - s.phaseSinceMs > timing.callTimeoutMs) {
+                            s.conn.send(ControlMessage.SessionCancel)
+                            closeSession(s, "no answer", emit = false)
+                            _events.tryEmit(LinkEvent.CallEnded(s.peer, CallOutcome.NO_ANSWER, "no answer"))
+                            s.conn.close(GoodbyeReason.NORMAL, "no answer")
+                        }
+                    else -> Unit
+                }
+                if (session !== s) return
+            }
             val floorState = s.floor.state
             if (floorState is FloorState.Listening) {
                 s.floor.onRemoteAudio(floorState.burstId, receiver.lastAudioMs)
@@ -686,7 +910,11 @@ class LinkEngine(
             val s = session
             val config = peerConfig
             _state.value = when {
+                s != null && s.phase == Session.Phase.OUTGOING -> LinkState.Calling(s.peer)
+                s != null && s.phase == Session.Phase.INCOMING -> LinkState.Ringing(s.peer)
+                s != null && s.phase == Session.Phase.AWAITING_REQUEST -> LinkState.Waiting(acceptNewPeers)
                 s != null -> LinkState.Connected(s.peer, s.rttMs, s.floor.state, s.chat?.code)
+                manualSessions -> if (dialing && !dialCancelled && config?.host != null) LinkState.Connecting("${config.host}:${config.port}", 1) else LinkState.Waiting(acceptNewPeers)
                 config?.host != null -> dialStatus ?: LinkState.Connecting(config.host, 0)
                 else -> LinkState.Waiting(acceptNewPeers)
             }

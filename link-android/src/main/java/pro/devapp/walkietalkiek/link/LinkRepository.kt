@@ -41,6 +41,7 @@ import pro.devapp.walkietalkiek.protocol.ProtocolInfo
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 import pro.devapp.walkietalkiek.engine.AudioSecurity
+import pro.devapp.walkietalkiek.engine.CallOutcome
 import pro.devapp.walkietalkiek.engine.RecordedBurst
 import pro.devapp.walkietalkiek.protocol.AudioCipher
 import timber.log.Timber
@@ -112,6 +113,12 @@ sealed interface LinkNotice {
     data object PortInUse : LinkNotice
     data object NotConnected : LinkNotice
 
+    /** A call or session ended or never started. [name] is the contact it concerned. */
+    data class CallEnded(val outcome: CallOutcome, val name: String) : LinkNotice
+
+    /** The contact cannot be switched while a request or session is open. */
+    data object EndSessionFirst : LinkNotice
+
     /** Connected, but the end-to-end key is missing: still setting up, or the other phone is an older version. */
     data object ChatNotSecure : LinkNotice
 }
@@ -149,7 +156,8 @@ class LinkRepository(
             displayName = prefs.deviceName.value,
             audioIo = AndroidAudioIo(routes),
             listenPort = ProtocolInfo.DEFAULT_PORT,
-            log = { Timber.tag("Link").i(it) }
+            log = { Timber.tag("Link").i(it) },
+            manualSessions = true
         ).also(::observe).also { it.setAvatar(myAvatarId.value) }
     }
 
@@ -374,6 +382,11 @@ class LinkRepository(
 
     /** Switches to a saved contact: from now on it is the only device we dial and accept. */
     fun selectContact(id: String) {
+        // With a request or session open the selected contact is the one in it.
+        if (engine.state.value.isEngaged() && prefs.peer.value?.id != id) {
+            notice(LinkNotice.EndSessionFirst)
+            return
+        }
         prefs.selectContact(id)
         engine.setPeer(prefs.peer.value?.toConfig())
     }
@@ -502,6 +515,38 @@ class LinkRepository(
         return true
     }
 
+    // ------------------------------------------------------------------ sessions
+
+    /** Asks the selected contact to open a session. */
+    fun call() = engine.call()
+
+    /** Withdraws our request. The other phone is told. */
+    fun cancelCall() = engine.cancelCall()
+
+    fun acceptCall() = engine.acceptCall()
+    fun declineCall() = engine.declineCall()
+
+    /** Ends the open session. The contact stays. */
+    fun endSession() = engine.endSession()
+
+    /** Who is asking for a session with us right now, if anyone. */
+    val ringing: StateFlow<PeerInfo?> = engine.state
+        .map { (it as? LinkState.Ringing)?.peer }
+        .distinctUntilChanged { a, b -> a?.keyHex == b?.keyHex }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    private fun LinkState.isEngaged() =
+        this is LinkState.Calling || this is LinkState.Ringing || this is LinkState.Connected || this is LinkState.Connecting
+
+    /** The name to show for [peer]: what the user saved it as, else what it calls itself. */
+    fun contactName(peer: PeerInfo?): String = nameOf(peer)
+
+    private fun nameOf(peer: PeerInfo?): String {
+        val key = peer?.keyHex ?: prefs.peer.value?.keyHex
+        val saved = prefs.contacts.value.firstOrNull { it.keyHex != null && it.keyHex == key } ?: prefs.peer.value
+        return saved?.name?.takeIf { it.isNotBlank() } ?: peer?.displayName?.takeIf { it.isNotBlank() } ?: saved?.host.orEmpty()
+    }
+
     // ------------------------------------------------------------------ end-to-end chat and key sharing
 
     /** The end-to-end code of the current connection (same on both phones), or null when not connected or not ready. */
@@ -569,6 +614,12 @@ class LinkRepository(
         scope.launch { prefs.speakerEnabled.collect { routes.speakerEnabled = it } }
         scope.launch { prefs.discoverable.collect { engine.discoverable = it } }
         scope.launch { prefs.recordAudio.collect { engine.recordAudio = it } }
+        // Every saved contact may call us, not only the selected one.
+        scope.launch {
+            prefs.contacts.collect { list ->
+                engine.setTrustedKeys(list.mapNotNull { c -> c.keyHex?.let { runCatching { Identity.fromHex(it) }.getOrNull() } })
+            }
+        }
         scope.launch { engine.bursts.collect(::onBurst) }
         scope.launch { networkChanges.debounce(NETWORK_DEBOUNCE_MS).collect { engine.onNetworkChanged() } }
         scope.launch {
@@ -647,6 +698,8 @@ class LinkRepository(
             is LinkEvent.PeerRejected -> notice(LinkNotice.RejectedPeer(event.address))
             is LinkEvent.RejectedByPeer -> notice(LinkNotice.RejectedByPeer)
             is LinkEvent.Disconnected -> failPendingMessages()
+            is LinkEvent.CallEnded -> notice(LinkNotice.CallEnded(event.outcome, nameOf(event.peer)), throttle = false)
+            is LinkEvent.IncomingCall -> Unit // shown from [ringing]
         }
     }
 

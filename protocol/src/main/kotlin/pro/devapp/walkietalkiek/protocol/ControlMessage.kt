@@ -97,6 +97,21 @@ sealed class ControlMessage(val type: Int) {
      */
     data class AudioKeyShare(val passphrase: String) : ControlMessage(TYPE_AUDIO_KEY)
 
+    /** The caller asks to open a session. The receiver rings and answers with accept or decline. */
+    data object SessionRequest : ControlMessage(TYPE_SESSION_REQUEST)
+
+    /** The receiver agreed: the session is open and push-to-talk and chat work. */
+    data object SessionAccept : ControlMessage(TYPE_SESSION_ACCEPT)
+
+    /** The receiver refused the request. */
+    data object SessionDecline : ControlMessage(TYPE_SESSION_DECLINE)
+
+    /** The caller withdrew a request that was not answered yet. */
+    data object SessionCancel : ControlMessage(TYPE_SESSION_CANCEL)
+
+    /** Either side closes an open session. The contact stays. */
+    data object SessionEnd : ControlMessage(TYPE_SESSION_END)
+
     /** A type this build does not know. Receivers ignore it. */
     class Unknown(type: Int, val payload: ByteArray) : ControlMessage(type)
 
@@ -116,6 +131,11 @@ sealed class ControlMessage(val type: Int) {
         const val TYPE_TEXT_READ = 0x32
         const val TYPE_CONTACT_REMOVED = 0x33
         const val TYPE_PROFILE = 0x40
+        const val TYPE_SESSION_REQUEST = 0x60
+        const val TYPE_SESSION_ACCEPT = 0x61
+        const val TYPE_SESSION_DECLINE = 0x62
+        const val TYPE_SESSION_CANCEL = 0x63
+        const val TYPE_SESSION_END = 0x64
         const val TYPE_KEY_EXCHANGE = 0x50
         const val TYPE_SECURE = 0x51
         const val TYPE_AUDIO_KEY = 0x52

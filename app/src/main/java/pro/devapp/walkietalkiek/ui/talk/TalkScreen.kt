@@ -1,5 +1,15 @@
 package pro.devapp.walkietalkiek.ui.talk
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -122,6 +132,12 @@ class TalkViewModel(
     }.scan(emptyList<Long?>()) { history, sample -> (history + sample).takeLast(MAX_SAMPLES) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    fun call() = repository.call()
+    fun cancelCall() = repository.cancelCall()
+    fun endSession() = repository.endSession()
+    fun acceptCall() = repository.acceptCall()
+    fun declineCall() = repository.declineCall()
+
     fun press() = repository.pressTalk()
     fun release() = repository.releaseTalk()
     fun setSpeaker(enabled: Boolean) = repository.setSpeakerEnabled(enabled)
@@ -160,6 +176,11 @@ fun TalkScreen(onOnlineChange: (Boolean) -> Unit, onAddContact: () -> Unit, onOp
         audioSecurity = audioSecurity,
         onOpenSettings = onOpenSettings,
         usingDefaultKey = usingDefaultKey,
+        onCall = viewModel::call,
+        onCancelCall = viewModel::cancelCall,
+        onEndSession = viewModel::endSession,
+        onAcceptCall = viewModel::acceptCall,
+        onDeclineCall = viewModel::declineCall,
         contacts = ContactPicker(
             items = contacts.map { ContactItem(it.id, it.name?.takeIf(String::isNotBlank) ?: it.host, it.host) },
             selectedId = peer?.id,
@@ -201,6 +222,11 @@ fun TalkContent(
     audioSecurity: AudioSecurity = AudioSecurity.OFF,
     onOpenSettings: () -> Unit = {},
     usingDefaultKey: Boolean = false,
+    onCall: () -> Unit = {},
+    onCancelCall: () -> Unit = {},
+    onEndSession: () -> Unit = {},
+    onAcceptCall: () -> Unit = {},
+    onDeclineCall: () -> Unit = {},
     contacts: ContactPicker = ContactPicker(),
     rejectTick: Int = 0,
     vibesPress: () -> Unit = {},
@@ -243,6 +269,7 @@ fun TalkContent(
     val graphMode = when {
         !online -> GraphMode.OFF
         netBirdState is NetBirdState.Failed -> GraphMode.FAILED
+        connected == null && state is LinkState.Waiting && netBirdState is NetBirdState.Online -> GraphMode.OFF
         connected == null && netBirdState != null && netBirdState !is NetBirdState.Online -> GraphMode.CONNECTING
         connected != null -> when (floor) {
             is FloorState.Talking, is FloorState.Requesting -> GraphMode.TALKING
@@ -250,6 +277,7 @@ fun TalkContent(
             else -> GraphMode.CONNECTED
         }
         state is LinkState.Reconnecting -> GraphMode.RECONNECTING
+        state is LinkState.Waiting -> GraphMode.OFF // ready, nobody asked yet
         else -> GraphMode.CONNECTING
     }
     val statusText = linkStatusText(state)
@@ -288,7 +316,26 @@ fun TalkContent(
             else -> MaterialTheme.extra.success
         }
         // The other device: its picture and name, under the status panel and above the talk button.
-        val contactCard: @Composable (Modifier) -> Unit = { m -> ContactRow(contacts, statusText, linkTone, m) }
+        val idle = online && contacts.selectedId != null &&
+            (state is LinkState.Waiting || state is LinkState.Reconnecting)
+        val engaged = state is LinkState.Calling || state is LinkState.Ringing || state is LinkState.Connected ||
+            state is LinkState.Connecting
+        val contactCard: @Composable (Modifier) -> Unit = { m ->
+            ContactRow(contacts, statusText, linkTone, m, onCall = if (idle) onCall else null, locked = engaged)
+        }
+        // Under the talk button: how the output is routed and where the session stands.
+        val controls: @Composable (Modifier) -> Unit = { m ->
+            SessionControls(
+                state = state,
+                online = online,
+                name = contacts.items.firstOrNull { it.id == contacts.selectedId }?.name.orEmpty(),
+                speaker = speaker,
+                onSpeaker = onSpeaker,
+                onCancel = onCancelCall, onEnd = onEndSession,
+                onAccept = onAcceptCall, onDecline = onDeclineCall,
+                modifier = m
+            )
+        }
         val header: @Composable (Modifier) -> Unit = { m ->
             StatusHeader(
                 modifier = m,
@@ -360,7 +407,7 @@ fun TalkContent(
                 ) {
                     header(Modifier.fillMaxWidth())
                     contactCard(Modifier.fillMaxWidth())
-                    AudioOutputToggle(speaker, onSpeaker)
+                    controls(Modifier.fillMaxWidth())
                 }
                 // Sized from the space it really has, so it can never reach into the panel.
                 BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -380,7 +427,7 @@ fun TalkContent(
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = Spacing.sm), contentAlignment = Alignment.Center) {
                     ptt(minOf(maxWidth * 0.92f, maxHeight * 0.92f, 360.dp))
                 }
-                AudioOutputToggle(speaker, onSpeaker)
+                controls(Modifier.fillMaxWidth())
                 Spacer(Modifier.height(Spacing.sm))
             }
         }
@@ -513,7 +560,7 @@ private fun StatusHeader(
 /** Speaker or earpiece, as two round icon buttons. */
 @Composable
 private fun AudioOutputToggle(speaker: Boolean, onSpeaker: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(modifier = modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             OutputOption(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.talk_speaker), speaker) { onSpeaker(true) }
             OutputOption(Icons.Rounded.Hearing, stringResource(R.string.talk_earpiece), !speaker) { onSpeaker(false) }
@@ -550,9 +597,93 @@ data class ContactPicker(
     val onRemove: (String) -> Unit = {}
 )
 
+/** Speaker / earpiece plus the session buttons that fit where the session stands, grouped under the talk button. */
+@Composable
+private fun SessionControls(
+    state: LinkState,
+    online: Boolean,
+    name: String,
+    speaker: Boolean,
+    onSpeaker: (Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onEnd: () -> Unit,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val active = online && (state is LinkState.Ringing || state is LinkState.Calling ||
+        state is LinkState.Connecting || state is LinkState.Connected)
+    val accent = when (state) {
+        is LinkState.Connected -> MaterialTheme.extra.success
+        is LinkState.Ringing, is LinkState.Calling, is LinkState.Connecting -> MaterialTheme.extra.warning
+        else -> scheme.outline
+    }
+    val border by animateColorAsState(if (active) accent.copy(alpha = 0.7f) else scheme.outlineVariant, label = "controlsBorder")
+    // One panel: sound routing on one side, the session buttons on the other.
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(28.dp),
+        color = scheme.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, border),
+        tonalElevation = 2.dp
+    ) {
+        // Every control is the same tile: a round button with a caption. Only the icon and the selection differ.
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = Spacing.sm, horizontal = Spacing.xs).animateContentSize(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Top
+        ) {
+            ControlTile(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.talk_speaker), speaker) { onSpeaker(true) }
+            ControlTile(Icons.Rounded.Hearing, stringResource(R.string.talk_earpiece), !speaker) { onSpeaker(false) }
+            if (online) when (state) {
+                is LinkState.Ringing -> {
+                    ControlTile(Icons.Rounded.Close, stringResource(R.string.ring_decline), false, scheme.error, onClick = onDecline)
+                    ControlTile(Icons.Rounded.Check, stringResource(R.string.ring_accept), false, MaterialTheme.extra.success, onClick = onAccept)
+                }
+                is LinkState.Calling, is LinkState.Connecting ->
+                    ControlTile(Icons.Rounded.Close, stringResource(R.string.session_cancel), false, MaterialTheme.extra.warning, onClick = onCancel)
+                is LinkState.Connected ->
+                    ControlTile(Icons.Rounded.CallEnd, stringResource(R.string.session_end), false, scheme.error, onClick = onEnd)
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlTile(icon: ImageVector, label: String, selected: Boolean, iconColor: Color? = null, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val background by animateColorAsState(if (selected) scheme.primary else scheme.surfaceContainerHighest, label = "tileBg")
+    val tint by animateColorAsState(if (selected) scheme.onPrimary else iconColor ?: scheme.onSurfaceVariant, label = "tileTint")
+    Column(
+        Modifier
+            .widthIn(min = 64.dp)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
 /** The other device as its own card: avatar, name, connection status. Tap it to switch or add a contact. */
 @Composable
-private fun ContactRow(picker: ContactPicker, statusText: String, statusTone: Color, modifier: Modifier = Modifier) {
+private fun ContactRow(
+    picker: ContactPicker,
+    statusText: String,
+    statusTone: Color,
+    modifier: Modifier = Modifier,
+    /** Shown as a round dial button on the card when a session can be requested. */
+    onCall: (() -> Unit)? = null,
+    /** A request or session is open: the contact cannot be switched until it ends. */
+    locked: Boolean = false
+) {
     var open by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf<ContactItem?>(null) }
     val selected = picker.items.firstOrNull { it.id == picker.selectedId }
@@ -564,7 +695,7 @@ private fun ContactRow(picker: ContactPicker, statusText: String, statusTone: Co
                 .clip(MaterialTheme.shapes.extraLarge)
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
                 .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), MaterialTheme.shapes.extraLarge)
-                .clickable(role = Role.DropdownList) { if (picker.items.isEmpty()) picker.onAdd() else open = true }
+                .clickable(enabled = !locked, role = Role.DropdownList) { if (picker.items.isEmpty()) picker.onAdd() else open = true }
                 .padding(horizontal = Spacing.md, vertical = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -601,7 +732,14 @@ private fun ContactRow(picker: ContactPicker, statusText: String, statusTone: Co
                     }
                 }
             }
-            Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onCall != null) {
+                Spacer(Modifier.width(Spacing.sm))
+                IconButton(onClick = onCall) {
+                    Icon(Icons.Rounded.Call, stringResource(R.string.session_request), tint = MaterialTheme.extra.success, modifier = Modifier.size(28.dp))
+                }
+            } else if (!locked) {
+                Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             picker.items.forEach { item ->

@@ -18,6 +18,11 @@ import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_TEXT_READ
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_AUDIO_KEY
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_KEY_EXCHANGE
 import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_SECURE
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_SESSION_REQUEST
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_SESSION_ACCEPT
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_SESSION_DECLINE
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_SESSION_CANCEL
+import pro.devapp.walkietalkiek.protocol.ControlMessage.Companion.TYPE_SESSION_END
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.InputStream
@@ -84,6 +89,11 @@ object FrameCodec {
             TYPE_KEY_EXCHANGE -> ControlMessage.KeyExchange(r.bytes(ChatCipher.KEY_SIZE), r.bytes(ProtocolInfo.SIGNATURE_SIZE))
             TYPE_SECURE -> ControlMessage.Secure(r.i64(), r.rest())
             TYPE_AUDIO_KEY -> ControlMessage.AudioKeyShare(r.str())
+            TYPE_SESSION_REQUEST -> ControlMessage.SessionRequest
+            TYPE_SESSION_ACCEPT -> ControlMessage.SessionAccept
+            TYPE_SESSION_DECLINE -> ControlMessage.SessionDecline
+            TYPE_SESSION_CANCEL -> ControlMessage.SessionCancel
+            TYPE_SESSION_END -> ControlMessage.SessionEnd
             else -> ControlMessage.Unknown(type, r.rest())
         }
         // Trailing bytes are intentionally ignored: later revisions may append fields.
@@ -105,6 +115,8 @@ object FrameCodec {
             is ControlMessage.Goodbye -> w.u16(m.reason.code.coerceAtLeast(0)).str(m.detail)
             ControlMessage.Ready -> Unit
             ControlMessage.ContactRemoved -> Unit
+            ControlMessage.SessionRequest, ControlMessage.SessionAccept, ControlMessage.SessionDecline,
+            ControlMessage.SessionCancel, ControlMessage.SessionEnd -> Unit
             is ControlMessage.Profile -> w.u16(m.avatarId)
             is ControlMessage.Ping -> w.u32(m.id).i64(m.sentAtNanos)
             is ControlMessage.Pong -> w.u32(m.id).i64(m.echoedNanos)

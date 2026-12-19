@@ -71,8 +71,8 @@ class LinkEngineTest {
     private val engines = mutableListOf<LinkEngine>()
     private val collectors = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private fun engine(identity: Identity = Identity.generate(), name: String, io: AudioIo = FakeAudioIo(), port: Int = 0) =
-        LinkEngine(identity, name, io, listenPort = port, timing = fast, log = { println("[$name] $it") })
+    private fun engine(identity: Identity = Identity.generate(), name: String, io: AudioIo = FakeAudioIo(), port: Int = 0, manual: Boolean = false, timing: EngineTiming = fast) =
+        LinkEngine(identity, name, io, listenPort = port, timing = timing, log = { println("[$name] $it") }, manualSessions = manual)
             .also { engines += it }
 
     private fun recordEvents(engine: LinkEngine): MutableList<LinkEvent> {
@@ -469,6 +469,165 @@ class LinkEngineTest {
         val a = engine(name = "A")
         assertNull(a.sendText("nobody to hear this"))
         assertFalse(a.sendAudioKey("K7QF-2MXD-9RTA-HJ4N-W8PC"))
+    }
+
+    // ------------------------------------------------------------ sessions on request
+
+    /** Two phones that know each other as contacts but are not connected: nothing dials by itself. */
+    private fun contactsPair(timing: EngineTiming = fast): Triple<LinkEngine, LinkEngine, Pair<FakeAudioIo, FakeAudioIo>> {
+        val ioA = FakeAudioIo()
+        val ioB = FakeAudioIo()
+        val idA = Identity.generate()
+        val idB = Identity.generate()
+        val a = engine(idA, name = "A", io = ioA, manual = true, timing = timing)
+        val b = engine(idB, name = "B", io = ioB, manual = true, timing = timing)
+        a.setTrustedKeys(listOf(idB.publicKey))
+        b.setTrustedKeys(listOf(idA.publicKey))
+        b.start()
+        a.start()
+        a.setPeer(PeerConfig(host = "127.0.0.1", port = b.boundTcpPort, pinnedKey = idB.publicKey))
+        b.setPeer(PeerConfig(host = "127.0.0.1", port = a.boundTcpPort, pinnedKey = idA.publicKey))
+        return Triple(a, b, ioA to ioB)
+    }
+
+    @Test
+    fun `nothing connects until someone calls`() {
+        val (a, b, _) = contactsPair()
+        Thread.sleep(1_200)
+        assertTrue(a.state.value is LinkState.Waiting)
+        assertTrue(b.state.value is LinkState.Waiting)
+    }
+
+    @Test
+    fun `a call rings the other phone and an accepted call opens the session`() {
+        val (a, b, io) = contactsPair()
+        val eventsB = recordEvents(b)
+        a.call()
+        awaitState(a) { it is LinkState.Calling }
+        awaitState(b) { it is LinkState.Ringing }
+        assertTrue(eventsB.any { it is LinkEvent.IncomingCall })
+        // Nothing works before the answer.
+        assertNull(a.sendText("too early"))
+        b.acceptCall()
+        awaitState(a) { (it as? LinkState.Connected)?.chatCode != null }
+        awaitState(b) { (it as? LinkState.Connected)?.chatCode != null }
+        // And now push-to-talk works.
+        talkOnce(a, b, io.first)
+    }
+
+    @Test
+    fun `a declined call ends without a session`() {
+        val (a, b, _) = contactsPair()
+        val eventsA = recordEvents(a)
+        a.call()
+        awaitState(b) { it is LinkState.Ringing }
+        b.declineCall()
+        awaitCondition { eventsA.any { it is LinkEvent.CallEnded && it.outcome == CallOutcome.DECLINED } }
+        awaitState(a) { it is LinkState.Waiting }
+        awaitState(b) { it is LinkState.Waiting }
+    }
+
+    @Test
+    fun `cancelling tells the other phone so the ring stops`() {
+        val (a, b, _) = contactsPair()
+        val eventsB = recordEvents(b)
+        a.call()
+        awaitState(b) { it is LinkState.Ringing }
+        a.cancelCall()
+        awaitCondition { eventsB.any { it is LinkEvent.CallEnded && it.outcome == CallOutcome.MISSED } }
+        awaitState(a) { it is LinkState.Waiting }
+        awaitState(b) { it is LinkState.Waiting }
+    }
+
+    @Test
+    fun `ending a session leaves both phones idle and the contact stays`() {
+        val (a, b, _) = contactsPair()
+        val eventsB = recordEvents(b)
+        a.call()
+        awaitState(b) { it is LinkState.Ringing }
+        b.acceptCall()
+        awaitState(a) { it is LinkState.Connected }
+        awaitState(b) { it is LinkState.Connected }
+        a.endSession()
+        awaitState(a) { it is LinkState.Waiting }
+        awaitState(b) { it is LinkState.Waiting }
+        assertTrue(eventsB.any { it is LinkEvent.CallEnded && it.outcome == CallOutcome.ENDED_BY_PEER })
+        // They can call again right away.
+        b.call()
+        awaitState(a) { it is LinkState.Ringing }
+        a.acceptCall()
+        awaitState(b) { it is LinkState.Connected }
+    }
+
+    @Test
+    fun `an unanswered call is withdrawn after the timeout`() {
+        val (a, b, _) = contactsPair(fast.copy(callTimeoutMs = 600))
+        val eventsA = recordEvents(a)
+        val eventsB = recordEvents(b)
+        a.call()
+        awaitState(b) { it is LinkState.Ringing }
+        awaitCondition { eventsA.any { it is LinkEvent.CallEnded && it.outcome == CallOutcome.NO_ANSWER } }
+        awaitCondition { eventsB.any { it is LinkEvent.CallEnded && it.outcome == CallOutcome.MISSED } }
+        awaitState(b) { it is LinkState.Waiting }
+    }
+
+    @Test
+    fun `calling someone who is offline is reported`() {
+        val (a, b, _) = contactsPair()
+        val eventsA = recordEvents(a)
+        b.stop()
+        a.call()
+        awaitCondition { eventsA.any { it is LinkEvent.CallEnded && it.outcome == CallOutcome.UNREACHABLE } }
+        awaitState(a) { it is LinkState.Waiting }
+    }
+
+    @Test
+    fun `a phone in a session is busy for other callers`() {
+        val ioA = FakeAudioIo()
+        val idA = Identity.generate(); val idB = Identity.generate(); val idC = Identity.generate()
+        val a = engine(idA, name = "A", io = ioA, manual = true)
+        val b = engine(idB, name = "B", manual = true)
+        val c = engine(idC, name = "C", manual = true)
+        a.setTrustedKeys(listOf(idB.publicKey, idC.publicKey))
+        b.setTrustedKeys(listOf(idA.publicKey)); c.setTrustedKeys(listOf(idA.publicKey))
+        a.start(); b.start(); c.start()
+        b.setPeer(PeerConfig("127.0.0.1", a.boundTcpPort, idA.publicKey))
+        c.setPeer(PeerConfig("127.0.0.1", a.boundTcpPort, idA.publicKey))
+        val eventsC = recordEvents(c)
+        b.call()
+        awaitState(a) { it is LinkState.Ringing }
+        a.acceptCall()
+        awaitState(a) { it is LinkState.Connected }
+        c.call()
+        awaitCondition { eventsC.any { it is LinkEvent.CallEnded && it.outcome == CallOutcome.BUSY } }
+        assertTrue(a.state.value is LinkState.Connected)
+    }
+
+    @Test
+    fun `when both phones call each other the session opens without asking`() {
+        val (a, b, _) = contactsPair()
+        a.call()
+        b.call()
+        awaitState(a, 8_000) { it is LinkState.Connected }
+        awaitState(b, 8_000) { it is LinkState.Connected }
+    }
+
+    @Test
+    fun `a contact other than the selected one can call`() {
+        val idA = Identity.generate(); val idB = Identity.generate(); val idOther = Identity.generate()
+        val a = engine(idA, name = "A", manual = true)
+        val b = engine(idB, name = "B", manual = true)
+        a.setTrustedKeys(listOf(idB.publicKey, idOther.publicKey))
+        b.setTrustedKeys(listOf(idA.publicKey))
+        a.start(); b.start()
+        // A has selected someone else; B is only a saved contact.
+        a.setPeer(PeerConfig("127.0.0.1", 1, idOther.publicKey))
+        b.setPeer(PeerConfig("127.0.0.1", a.boundTcpPort, idA.publicKey))
+        b.call()
+        awaitState(a) { it is LinkState.Ringing }
+        a.acceptCall()
+        awaitState(a) { it is LinkState.Connected }
+        awaitState(b) { it is LinkState.Connected }
     }
 
     @Test
